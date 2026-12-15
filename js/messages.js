@@ -1,6 +1,7 @@
 import {
   appState,
   apiRequest,
+  sendWebhookEvent,
   saveSession,
   notifyStateChange,
   navigateTo,
@@ -202,7 +203,11 @@ async function handleReplySubmit(e) {
       }),
     });
   } catch {
-    // Allow standalone preview persistence
+    await sendWebhookEvent(`/reply ${replyText}`, {
+      event: 'web_reply',
+      uid: getEffectiveUid(),
+      messageId: appState.replyMessageId,
+    }).catch(() => {});
   }
 
   s.coins -= REPLY_COST;

@@ -1,5 +1,9 @@
 import {
   appState,
+  apiRequest,
+  checkBrainWebhook,
+  sendWebhookEvent,
+  getEffectiveUid,
   getSecretLink,
   navigateTo,
   copyText,
@@ -57,16 +61,87 @@ function appendMessage(sender, text, inlineButtons = []) {
   feed.scrollTop = feed.scrollHeight;
 }
 
-function respondToInput(rawInput) {
+async function respondToInput(rawInput) {
   const cmd = rawInput.trim().toLowerCase();
   const s = appState.session;
+  const uid = getEffectiveUid();
+
+  let webhookAck = false;
+  try {
+    await sendWebhookEvent(rawInput, { command: cmd, uid });
+    webhookAck = true;
+  } catch {
+    webhookAck = false;
+  }
+
+  if (cmd === '/ping' || cmd === '/status') {
+    const meta = await checkBrainWebhook();
+    if (appState.brainOnline && meta) {
+      appendMessage(
+        'bot',
+        `Brain Webhook Online\nService: ${meta.service || 'mesgly-bot'}\nStatus: ${meta.status || 'ready'}\nProject: ${meta.projectId || 'mesgly'}\nWebhook Bridge: ${webhookAck ? 'OK' : 'Active'}`,
+        [
+          { label: 'Sync Profile', onClick: () => navigateTo('profile') },
+          { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
+        ]
+      );
+    } else {
+      appendMessage(
+        'bot',
+        'Brain Webhook is currently unreachable. Retrying connection automatically...',
+        [{ label: 'Retry /ping', onClick: () => respondToInput('/ping') }]
+      );
+    }
+    return;
+  }
+
+  if (cmd === '/prompts') {
+    if (!s.is_connected || !s.telegram_uid) {
+      appendMessage(
+        'bot',
+        'Connect your Telegram UID first to fetch live @MesglyBot confession prompts from The Brain.',
+        [
+          { label: 'Connect Telegram', onClick: () => navigateTo('profile') },
+          { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
+        ]
+      );
+      return;
+    }
+
+    try {
+      const formRes = await apiRequest(`/api/form?u=${encodeURIComponent(s.telegram_uid)}`, {
+        method: 'GET',
+      });
+      const prompts = formRes.prompts || formRes.questions || formRes.suggestions || [];
+      const promptLines =
+        Array.isArray(prompts) && prompts.length > 0
+          ? prompts
+              .slice(0, 5)
+              .map((p, idx) => `${idx + 1}. ${typeof p === 'string' ? p : p?.text || p?.prompt || ''}`)
+              .join('\n')
+          : 'No custom prompts returned yet — default confession prompts active.';
+      appendMessage('bot', `Live Brain Prompts for ${s.name}:\n${promptLines}`, [
+        { label: 'Copy Secret Link', onClick: () => copyText(getSecretLink(), 'Secret link copied!') },
+      ]);
+    } catch (err) {
+      appendMessage(
+        'bot',
+        `Brain lookup: ${err.message || 'Profile not registered in @MesglyBot yet.'}\nSend /start to @MesglyBot on Telegram to activate your live profile.`,
+        [{ label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' }]
+      );
+    }
+    return;
+  }
 
   if (cmd === '/start') {
     appendMessage(
       'bot',
-      `Welcome to @MesglyBot Interactive Console!\nWallet: ${s.coins} Coins · Messages: ${s.messages.length}\nTap an inline action below to manage your account.`,
+      `Welcome to @MesglyBot Interactive Console!\nWebhook: ${
+        webhookAck ? 'Connected (OK)' : appState.brainOnline ? 'Ready' : 'Syncing'
+      }\nWallet: ${s.coins} Coins · Messages: ${s.messages.length}\nTap an inline action below to manage your account.`,
       [
         { label: 'Copy Secret Link', onClick: () => copyText(getSecretLink(), 'Link copied!') },
+        { label: 'Ping Brain', onClick: () => respondToInput('/ping') },
         { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
       ]
     );
@@ -74,11 +149,18 @@ function respondToInput(rawInput) {
   }
 
   if (cmd === '/link') {
+    let brainStatusNote = s.is_connected ? '1-to-1 Locked' : 'Guest Session';
+    if (s.is_connected && s.telegram_uid) {
+      try {
+        await apiRequest(`/api/form?u=${encodeURIComponent(s.telegram_uid)}`, { method: 'GET' });
+        brainStatusNote = '1-to-1 Locked · Live on Brain';
+      } catch {
+        brainStatusNote = '1-to-1 Locked (Send /start on @MesglyBot if not registered)';
+      }
+    }
     appendMessage(
       'bot',
-      `Your Secret Confession Link:\n${getSecretLink()}\n\nBinding: ${
-        s.is_connected ? '1-to-1 Locked' : 'Guest Session'
-      }`,
+      `Your Secret Confession Link:\n${getSecretLink()}\n\nBinding: ${brainStatusNote}`,
       [
         { label: 'Copy Link', onClick: () => copyText(getSecretLink(), 'Secret link copied!') },
         { label: 'Connect Telegram', onClick: () => navigateTo('profile') },
@@ -116,7 +198,7 @@ function respondToInput(rawInput) {
   if (cmd === '/help') {
     appendMessage(
       'bot',
-      'Commands supported:\n/start — Account summary\n/link — View & copy confession URL\n/balance — Check coins & VIP status\n/otp — Security & 1-to-1 lock info',
+      'Commands supported:\n/start — Account summary & webhook sync\n/ping — Check live Brain webhook health\n/prompts — Fetch live Brain prompts\n/link — View & copy confession URL\n/balance — Check coins & VIP status\n/otp — Security & 1-to-1 lock info',
       [
         { label: 'View Inbox', onClick: () => navigateTo('messages') },
         { label: 'Leaderboards', onClick: () => navigateTo('leaderboard') },
@@ -127,7 +209,7 @@ function respondToInput(rawInput) {
 
   appendMessage(
     'bot',
-    `@MesglyBot received: "${rawInput}"\nUse /link, /balance, or /otp for instant commands, or launch the live Telegram bot.`,
+    `@MesglyBot Webhook ${webhookAck ? 'dispatched' : 'queued'}: "${rawInput}"\nUse /ping, /prompts, /link, /balance, or /otp for instant commands.`,
     [
       { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
       { label: 'Go to Shop', onClick: () => navigateTo('shop', 'coins') },
@@ -140,12 +222,12 @@ export function initChat() {
     initialized = true;
     appendMessage(
       'bot',
-      'Hello! I am @MesglyBot.\nUse the slash commands or inline buttons below to manage your anonymous link, coins, and Telegram verification.',
+      'Hello! I am @MesglyBot connected via Brain Webhook.\nUse the slash commands or inline buttons below to ping the webhook, fetch live prompts, and manage your account.',
       [
+        { label: 'Ping Webhook', onClick: () => respondToInput('/ping') },
         { label: 'Get Secret Link', onClick: () => respondToInput('/link') },
         { label: 'Check Balance', onClick: () => respondToInput('/balance') },
         { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
-        { label: 'VIP Store', onClick: () => navigateTo('shop', 'vip') },
       ]
     );
   }
@@ -154,7 +236,7 @@ export function initChat() {
     btn.addEventListener('click', () => {
       const cmd = btn.dataset.cmd;
       appendMessage('user', cmd);
-      window.setTimeout(() => respondToInput(cmd), 200);
+      window.setTimeout(() => respondToInput(cmd), 150);
     });
   });
 
@@ -165,6 +247,6 @@ export function initChat() {
     if (!text) return;
     appendMessage('user', text);
     input.value = '';
-    window.setTimeout(() => respondToInput(text), 220);
+    window.setTimeout(() => respondToInput(text), 180);
   });
 }

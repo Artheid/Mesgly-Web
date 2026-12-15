@@ -299,7 +299,7 @@
             </svg>
             <div class="brand-stack">
               <span class="brand-wordmark">Mesgly</span>
-              <span class="brand-online-status">online</span>
+              <span id="brand-online-status" class="brand-online-status">connecting...</span>
             </div>
           </a>
         </div>
@@ -645,7 +645,7 @@
                   </div>
                   <div>
                     <h2 class="panel-title">@MesglyBot</h2>
-                    <p class="panel-subtitle">bot · instant inline commands</p>
+                    <p id="chat-brain-status" class="panel-subtitle">bot · connecting webhook...</p>
                   </div>
                 </div>
                 <a
@@ -662,6 +662,8 @@
 
               <div class="chat-quick-bar">
                 <button type="button" class="quick-cmd" data-cmd="/start">/start</button>
+                <button type="button" class="quick-cmd" data-cmd="/ping">/ping</button>
+                <button type="button" class="quick-cmd" data-cmd="/prompts">/prompts</button>
                 <button type="button" class="quick-cmd" data-cmd="/link">/link</button>
                 <button type="button" class="quick-cmd" data-cmd="/balance">/balance</button>
                 <button type="button" class="quick-cmd" data-cmd="/otp">/otp</button>
@@ -903,11 +905,21 @@
                     <strong id="profile-coins" class="tabular-nums">0 Coins</strong>
                   </div>
                   <div class="meta-row">
+                    <span>Brain Webhook</span>
+                    <strong id="profile-brain-status">Checking...</strong>
+                  </div>
+                  <div class="meta-row">
                     <span>Bound Secret Link</span>
                     <code id="profile-bound-link" class="allow-copy mono-code">
                       https://mesgly.artheid.workers.dev/?u=guest
                     </code>
                   </div>
+                </div>
+
+                <div style="margin-top:12px">
+                  <button type="button" id="ping-webhook-btn" class="btn-tonal btn-sm">
+                    Ping Brain Webhook
+                  </button>
                 </div>
               </div>
 

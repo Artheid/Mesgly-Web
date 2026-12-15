@@ -2,6 +2,8 @@ import {
   appState,
   FALLBACK_PROMPTS,
   apiRequest,
+  checkBrainWebhook,
+  sendWebhookEvent,
   loadSession,
   saveSession,
   onStateChange,
@@ -183,6 +185,18 @@ function renderGlobalChrome() {
   if (adminBtn) adminBtn.hidden = !s.is_admin;
   if (adminGroup) adminGroup.hidden = !s.is_admin;
 
+  const brandStatus = document.getElementById('brand-online-status');
+  if (brandStatus) {
+    brandStatus.textContent = appState.brainOnline ? 'online' : 'reconnecting...';
+  }
+
+  const chatBrainStatus = document.getElementById('chat-brain-status');
+  if (chatBrainStatus) {
+    chatBrainStatus.textContent = appState.brainOnline
+      ? 'bot · webhook connected'
+      : 'bot · connecting webhook...';
+  }
+
   renderHome();
   renderSpin();
   renderCrush();
@@ -309,6 +323,13 @@ function renderProfile() {
     ? '1-to-1 Locked (is_connected: true)'
     : 'Not Linked (is_connected: false)';
   document.getElementById('profile-coins').textContent = `${s.coins} Coins`;
+  const brainStatusEl = document.getElementById('profile-brain-status');
+  if (brainStatusEl) {
+    const svc = appState.brainMeta?.service || 'mesgly-bot';
+    brainStatusEl.textContent = appState.brainOnline
+      ? `Connected · Ready (${svc})`
+      : 'Connecting / Retrying...';
+  }
   document.getElementById('profile-bound-link').textContent = getSecretLink();
 
   document.getElementById('telegram-connect-box').hidden = s.is_connected;
@@ -360,6 +381,45 @@ async function handleTelegramConnectSubmit(e) {
       payload: { identifier },
     });
   } catch (err) {
+    if (err.status === 404) {
+      try {
+        const formRes = await apiRequest(`/api/form?u=${encodeURIComponent(identifier)}`, {
+          method: 'GET',
+        });
+        const user = formRes.user || formRes.profile || formRes;
+        const resolvedUid = String(
+          user.uid || user.telegram_uid || user.id || user.u || identifier
+        );
+        const s = appState.session;
+        s.is_connected = true;
+        s.telegram_uid = resolvedUid;
+        s.name = user.first_name || user.firstName || user.name || identifier;
+        s.username = user.username || '';
+        if (typeof user.coins === 'number') s.coins = user.coins;
+        if (typeof user.is_vip === 'boolean') s.is_vip = user.is_vip;
+        s.vip_tier = user.vip_tier || s.vip_tier;
+        if (typeof user.is_admin === 'boolean' || typeof user.isAdmin === 'boolean') {
+          s.is_admin = Boolean(user.is_admin || user.isAdmin);
+        }
+        saveSession();
+        notifyStateChange();
+        sendWebhookEvent('/start', {
+          event: 'web_connect',
+          sessionId: s.sessionId,
+          uid: resolvedUid,
+        }).catch(() => {});
+        syncInboxFromBrain();
+        showToast('Telegram Brain profile verified & connected!');
+        return;
+      } catch (formErr) {
+        errEl.textContent =
+          formErr.status === 404
+            ? 'এই Telegram UID/Username এখনো @MesglyBot-এ পাওয়া যায়নি। প্রথমে টেলিগ্রামে @MesglyBot ওপেন করে /start দাও, তারপর আবার চেষ্টা করো।'
+            : formErr.message || 'Could not verify profile with Brain.';
+        errEl.hidden = false;
+        return;
+      }
+    }
     errEl.textContent = err.message || 'Could not send OTP to @MesglyBot.';
     errEl.hidden = false;
   } finally {
@@ -387,6 +447,22 @@ async function handleRequestUnlink() {
       payload: { uid: s.telegram_uid },
     });
   } catch (err) {
+    if (err.status === 404) {
+      await sendWebhookEvent('/unlink', {
+        event: 'ownership_transfer',
+        uid: s.telegram_uid,
+        sessionId: s.sessionId,
+      }).catch(() => {});
+      s.is_connected = false;
+      s.telegram_uid = null;
+      s.is_admin = false;
+      s.name = 'Guest User';
+      s.username = '';
+      saveSession();
+      notifyStateChange();
+      showToast('Ownership lock released via Brain webhook.');
+      return;
+    }
     showToast(err.message || 'Could not request ownership transfer.');
   }
 }
@@ -637,9 +713,12 @@ function bindConfessionEvents() {
     }
 
     const nickname = document.getElementById('conf-nickname').value.trim();
+    const resolvedTarget = confessionState.targetId || confessionState.targetParam;
     const payload = {
-      u: confessionState.targetId || confessionState.targetParam,
+      target_id: resolvedTarget,
+      u: resolvedTarget,
       message: text,
+      text,
       prompt: confessionState.prompts[confessionState.promptIndex] || '',
       source: 'websent',
       tag: 'websent',
@@ -657,6 +736,11 @@ function bindConfessionEvents() {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      sendWebhookEvent('/websent', {
+        event: 'confession_sent',
+        target_id: resolvedTarget,
+        source: 'websent',
+      }).catch(() => {});
       form.reset();
       countEl.textContent = '0';
       if (progressEl) progressEl.style.width = '0%';
@@ -768,8 +852,21 @@ function bindNavigationEvents() {
     ?.addEventListener('submit', handleTelegramConnectSubmit);
   document.getElementById('request-unlink-btn')?.addEventListener('click', handleRequestUnlink);
   document.getElementById('sync-tg-profile-btn')?.addEventListener('click', async () => {
+    await checkBrainWebhook();
     await syncTelegramProfile();
+    await syncInboxFromBrain();
     showToast('Profile synced with @MesglyBot.');
+  });
+  document.getElementById('ping-webhook-btn')?.addEventListener('click', async () => {
+    const meta = await checkBrainWebhook();
+    if (appState.session?.is_connected) {
+      await syncTelegramProfile();
+    }
+    showToast(
+      appState.brainOnline
+        ? `Brain Webhook Connected (${meta?.service || 'mesgly-bot'}: ready)`
+        : 'Brain Webhook offline — retrying...'
+    );
   });
   document.getElementById('otp-modal-form')?.addEventListener('submit', handleOtpModalSubmit);
 }
@@ -795,6 +892,14 @@ function initDashboardMode() {
 
   renderGlobalChrome();
   switchModule('home');
+  checkBrainWebhook();
+
+  window.setInterval(() => {
+    checkBrainWebhook();
+    if (appState.session?.is_connected && appState.session?.telegram_uid) {
+      syncTelegramProfile();
+    }
+  }, 30000);
 
   if (isFirstVisit) {
     openModal('modal-welcome');
@@ -810,6 +915,7 @@ function init() {
   const targetUser = (params.get('u') || params.get('user') || '').trim();
 
   if (targetUser) {
+    checkBrainWebhook();
     initConfessionMode(targetUser);
   } else {
     initDashboardMode();

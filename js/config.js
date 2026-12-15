@@ -34,6 +34,8 @@ export const VIP_PASSES = [
 export const appState = {
   session: null,
   activeModule: 'home',
+  brainOnline: false,
+  brainMeta: null,
   msgFilter: 'all',
   shopTab: 'coins',
   selectedPackage: COIN_PACKS[0],
@@ -210,16 +212,13 @@ export function closeModal(id) {
   if (el) el.hidden = true;
 }
 
+/* ============================================================
+   BRAIN API CLIENT (CORS-SAFE) & TELEGRAM WEBHOOK BRIDGE
+   ============================================================ */
 export async function apiRequest(path, options = {}) {
   const headers = {
     Accept: 'application/json',
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(appState.session
-      ? {
-          'X-Mesgly-Session': appState.session.sessionId,
-          'X-User-UID': appState.session.telegram_uid || appState.session.sessionId,
-        }
-      : {}),
     ...(options.headers || {}),
   };
 
@@ -228,14 +227,24 @@ export async function apiRequest(path, options = {}) {
     headers,
   });
 
+  const contentType = response.headers.get('content-type') || '';
   let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
+  if (contentType.includes('application/json')) {
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    try {
+      const text = await response.text();
+      data = text ? { raw: text } : null;
+    } catch {
+      data = null;
+    }
   }
 
-  if (!response.ok || (data && data.ok === false)) {
+  if (!response.ok || (data && (data.ok === false || data.success === false))) {
     const err = new Error(
       (data && (data.error || data.message)) || `Request failed (${response.status})`
     );
@@ -245,4 +254,49 @@ export async function apiRequest(path, options = {}) {
   }
 
   return data || {};
+}
+
+export async function checkBrainWebhook() {
+  try {
+    const res = await apiRequest('/webhook', { method: 'GET' });
+    appState.brainOnline = res.status === 'ready';
+    appState.brainMeta = res;
+  } catch {
+    appState.brainOnline = false;
+  }
+  notifyStateChange();
+  return appState.brainMeta;
+}
+
+export async function sendWebhookEvent(text, meta = {}) {
+  const s = appState.session;
+  const uid = s?.telegram_uid || s?.sessionId || 'web_guest';
+  const numericId = /^\d+$/.test(String(uid)) ? Number(uid) : 0;
+
+  const updatePayload = {
+    update_id: Date.now(),
+    source: 'mesgly-web',
+    ...meta,
+    ...(numericId
+      ? {
+          message: {
+            message_id: Math.floor(Date.now() / 1000),
+            date: Math.floor(Date.now() / 1000),
+            chat: { id: numericId, type: 'private' },
+            from: {
+              id: numericId,
+              is_bot: false,
+              first_name: s?.name || 'Mesgly User',
+              username: s?.username || undefined,
+            },
+            text: String(text || ''),
+          },
+        }
+      : {}),
+  };
+
+  return apiRequest('/webhook', {
+    method: 'POST',
+    body: JSON.stringify(updatePayload),
+  });
 }

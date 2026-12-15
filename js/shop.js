@@ -3,6 +3,7 @@ import {
   COIN_PACKS,
   VIP_PASSES,
   apiRequest,
+  sendWebhookEvent,
   saveSession,
   getEffectiveUid,
   copyText,
@@ -208,6 +209,10 @@ async function handleRechargeSubmit(e) {
       errEl.hidden = false;
       return;
     }
+    await sendWebhookEvent(`/recharge ${trxId}`, {
+      event: 'recharge_trxid',
+      ...orderPayload,
+    }).catch(() => {});
   }
 
   s.orders.unshift({

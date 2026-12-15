@@ -1,6 +1,7 @@
 import {
   appState,
   apiRequest,
+  sendWebhookEvent,
   saveSession,
   notifyStateChange,
   navigateTo,
@@ -163,7 +164,11 @@ async function handleDailySpin() {
     });
     if (typeof res.reward === 'number') wonCoins = res.reward;
   } catch {
-    // Graceful weighted spin fallback
+    sendWebhookEvent('/spin', {
+      event: 'daily_spin',
+      uid: getEffectiveUid(),
+      reward: wonCoins,
+    }).catch(() => {});
   }
 
   appState.spinAngle += 1440 + Math.floor(Math.random() * 360);
