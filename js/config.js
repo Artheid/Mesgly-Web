@@ -215,15 +215,10 @@ export function closeModal(id) {
 /* ============================================================
    BRAIN API CLIENT (CORS-SAFE) & TELEGRAM WEBHOOK BRIDGE
    ============================================================ */
-export async function apiRequest(path, options = {}) {
-  const headers = {
-    Accept: 'application/json',
-    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(options.headers || {}),
-  };
-
-  const response = await fetch(`${API_BASE}${path}`, {
+async function executeBrainFetch(url, options, headers) {
+  const response = await fetch(url, {
     ...options,
+    mode: 'cors',
     headers,
   });
 
@@ -244,6 +239,47 @@ export async function apiRequest(path, options = {}) {
     }
   }
 
+  return { response, data, contentType };
+}
+
+function canUsePreviewProxy() {
+  const host = window.location.hostname || '';
+  return host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app');
+}
+
+export async function apiRequest(path, options = {}) {
+  const headers = {
+    ...(options.headers || {}),
+  };
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  let result;
+  try {
+    result = await executeBrainFetch(`${API_BASE}${path}`, options, headers);
+  } catch (networkErr) {
+    if (canUsePreviewProxy()) {
+      try {
+        const proxyResult = await executeBrainFetch(`/_brain${path}`, options, headers);
+        if (!proxyResult.contentType.includes('text/html')) {
+          result = proxyResult;
+        }
+      } catch {
+        // Handled below
+      }
+    }
+    if (!result) {
+      const err = new Error(
+        'ব্রেন সার্ভারের সাথে সংযোগ পাওয়া যাচ্ছে না। আপনার ইন্টারনেট বা নেটওয়ার্ক চেক করে আবার চেষ্টা করুন।'
+      );
+      err.isNetworkError = true;
+      err.cause = networkErr;
+      throw err;
+    }
+  }
+
+  const { response, data } = result;
   if (!response.ok || (data && (data.ok === false || data.success === false))) {
     const err = new Error(
       (data && (data.error || data.message)) || `Request failed (${response.status})`

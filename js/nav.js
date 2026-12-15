@@ -381,7 +381,7 @@ async function handleTelegramConnectSubmit(e) {
       payload: { identifier },
     });
   } catch (err) {
-    if (err.status === 404) {
+    if (err.status === 404 || err.isNetworkError) {
       try {
         const formRes = await apiRequest(`/api/form?u=${encodeURIComponent(identifier)}`, {
           method: 'GET',
