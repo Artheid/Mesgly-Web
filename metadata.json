@@ -1,0 +1,6 @@
+{
+  "name": "Mesgly",
+  "description": "Mesgly — Anonymous Confessions. Send secret anonymous messages straight to Telegram.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
