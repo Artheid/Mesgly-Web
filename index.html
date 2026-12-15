@@ -2,28 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
-    />
-    <title>Mesgly — Anonymous Confessions &amp; Telegram Companion</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mesgly — Anonymous Confessions</title>
     <meta
       name="description"
-      content="Mesgly by Artheid Studio — Send and receive 100% anonymous confessions connected with @MesglyBot on Telegram."
+      content="Mesgly by Artheid Studio — Telegram Web-style anonymous confessions, clue unlocks, coin wallet, and @MesglyBot companion."
     />
 
-    <!-- Open Graph / Rich Social Previews -->
+    <!-- Open Graph / Social Previews -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Mesgly" />
     <meta property="og:url" content="https://mesgly.artheid.workers.dev/" />
     <meta property="og:title" content="Mesgly — Anonymous Confessions" />
     <meta
       property="og:description"
-      content="Send 100% anonymous confessions, unlock clues, spin daily coins, and sync directly with @MesglyBot."
+      content="Send 100% anonymous confessions, unlock sender clues, and sync directly with @MesglyBot."
     />
-    <meta property="og:locale" content="en_US" />
 
-    <!-- Twitter / X Card -->
+    <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Mesgly — Anonymous Confessions" />
     <meta
@@ -31,68 +27,55 @@
       content="Anonymous confessions and secret messages powered by MesglyBot & Artheid Studio."
     />
 
-    <!-- Native App Shell Appearance -->
-    <meta name="theme-color" content="#070811" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0f0f12" />
 
-    <!-- Brand SVG Favicon -->
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%238B5CF6'/%3E%3Cstop offset='100%25' stop-color='%2306B6D4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='%230B0D18'/%3E%3Cpath d='M18 22c0-4.4 3.6-8 8-8h12c6.6 0 12 5.4 12 12v8c0 6.6-5.4 12-12 12H29l-9 6v-6.8c-1.2-1.4-2-3.2-2-5.2V22z' fill='url(%23g)'/%3E%3Ccircle cx='28' cy='30' r='2.5' fill='%23070811'/%3E%3Ccircle cx='35' cy='30' r='2.5' fill='%23070811'/%3E%3Ccircle cx='42' cy='30' r='2.5' fill='%23070811'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f0f12'/%3E%3Cpath d='M16 22c0-4.4 3.6-8 8-8h16c4.4 0 8 3.6 8 8v12c0 4.4-3.6 8-8 8H28l-10 7v-7.5c-1.2-1.4-2-3.2-2-5.2V22z' fill='%233390ec'/%3E%3Ccircle cx='26' cy='28' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='34' cy='28' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='42' cy='28' r='2.5' fill='%23ffffff'/%3E%3C/svg%3E"
     />
 
-    <!-- Typography: Plus Jakarta Sans + Noto Sans Bengali + JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./css/main.css" />
+    <link rel="stylesheet" href="./css/nav.css" />
+    <link rel="stylesheet" href="./css/cards.css" />
+    <link rel="stylesheet" href="./css/chat.css" />
   </head>
   <body>
-    <!-- Ambient Background Glows -->
-    <div class="ambient-bg" aria-hidden="true">
-      <div class="ambient-orb ambient-orb-purple"></div>
-      <div class="ambient-orb ambient-orb-cyan"></div>
-    </div>
-
     <!-- ============================================================
-         MODE 1: PUBLIC CONFESSION SENDER (?u={UID} or ?user={UID})
+         MODE 1: ANONYMOUS SENDING VIEW (/?u=TARGET_ID)
          ============================================================ -->
     <div id="confession-app" class="confession-shell" hidden>
-      <header class="confession-topbar">
-        <a href="./" class="brand-lockup" aria-label="Go to Mesgly Dashboard">
-          <svg class="brand-svg" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="confLogoGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#8B5CF6" />
-                <stop offset="100%" stop-color="#06B6D4" />
-              </linearGradient>
-            </defs>
-            <rect width="40" height="40" rx="12" fill="url(#confLogoGrad)" fill-opacity="0.16" />
-            <rect x="0.5" y="0.5" width="39" height="39" rx="11.5" stroke="url(#confLogoGrad)" stroke-opacity="0.45" />
-            <path
-              d="M11 15.5C11 12.46 13.46 10 16.5 10H23.5C27.64 10 31 13.36 31 17.5V21.5C31 25.64 27.64 29 23.5 29H18.2L12.5 32.5V28.3C11.55 27.35 11 26.05 11 24.6V15.5Z"
-              fill="url(#confLogoGrad)"
-            />
-            <circle cx="17.5" cy="19.5" r="1.5" fill="#070811" />
-            <circle cx="21.5" cy="19.5" r="1.5" fill="#070811" />
-            <circle cx="25.5" cy="19.5" r="1.5" fill="#070811" />
-          </svg>
-          <span class="brand-wordmark">Mesgly</span>
-        </a>
+      <header class="tg-topbar">
+        <div class="topbar-left">
+          <a href="./" class="brand-lockup" aria-label="Mesgly Home">
+            <svg class="brand-svg" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+              <rect width="40" height="40" rx="12" fill="#3390ec" />
+              <path
+                d="M11 16C11 13.24 13.24 11 16 11H24C26.76 11 29 13.24 29 16V22C29 24.76 26.76 27 24 27H18.5L13 31V26.4C11.75 25.48 11 23.84 11 22V16Z"
+                fill="#ffffff"
+              />
+            </svg>
+            <div class="brand-stack">
+              <span class="brand-wordmark">Mesgly</span>
+              <span class="brand-online-status">online</span>
+            </div>
+          </a>
+        </div>
 
-        <div class="confession-top-actions">
-          <a href="./" class="btn-ghost btn-sm">My Dashboard</a>
+        <div class="topbar-right">
+          <a href="./" class="btn-tonal btn-sm">My Console</a>
           <a
             href="https://t.me/MesglyBot"
             target="_blank"
             rel="noopener noreferrer"
-            class="btn-accent-outline btn-sm"
+            class="btn-ghost btn-sm"
           >
             @MesglyBot
           </a>
@@ -100,8 +83,7 @@
       </header>
 
       <main class="confession-main">
-        <section class="glass-card confession-card" aria-live="polite">
-          <!-- Loading -->
+        <section class="console-card confession-card" aria-live="polite">
           <div id="conf-loading" class="loading-stack" hidden>
             <div class="skeleton-row">
               <div class="skeleton-circle shimmer"></div>
@@ -114,20 +96,17 @@
             <div class="skeleton-btn shimmer"></div>
           </div>
 
-          <!-- Error -->
           <div id="conf-error" class="empty-state" hidden>
-            <div class="state-badge error" aria-hidden="true">!</div>
             <h2 class="state-title">Recipient not found</h2>
             <p id="conf-error-text" class="state-desc">
-              We could not load this secret link. Check the Telegram ID or open your dashboard.
+              We could not load this secret link. Check the Telegram ID or open your console.
             </p>
             <div class="stack-actions">
               <button type="button" id="conf-retry-btn" class="btn-primary">Try Again</button>
-              <a href="./" class="btn-secondary">Open Mesgly Dashboard</a>
+              <a href="./" class="btn-secondary">Open Mesgly Console</a>
             </div>
           </div>
 
-          <!-- Compose Form -->
           <div id="conf-form-wrap" hidden>
             <div class="recipient-header">
               <div id="conf-avatar" class="avatar-circle" aria-hidden="true">
@@ -150,9 +129,16 @@
                     id="conf-dice-btn"
                     class="dice-btn"
                     aria-label="Shuffle secret prompt"
-                    title="Randomize prompt"
                   >
-                    <span class="dice-glyph" aria-hidden="true">🎲</span>
+                    <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="3" width="18" height="18" rx="4" />
+                      <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" />
+                      <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" />
+                      <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+                      <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor" />
+                      <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor" />
+                    </svg>
+                    <span>Shuffle</span>
                   </button>
                 </div>
 
@@ -169,7 +155,10 @@
                 ></textarea>
 
                 <div class="composer-meta">
-                  <span class="tabular-counter" aria-live="polite">
+                  <div class="char-progress-track" aria-hidden="true">
+                    <div id="conf-char-progress" class="char-progress-fill"></div>
+                  </div>
+                  <span class="tabular-counter">
                     <span id="conf-char-count">0</span>/500
                   </span>
                 </div>
@@ -190,20 +179,20 @@
               </div>
 
               <div class="tags-stack">
-                <div class="tag-group" role="group" aria-label="Connection tag">
-                  <span class="field-label">Connection (Optional)</span>
+                <div class="tag-group" role="group" aria-label="Relation tag">
+                  <span class="field-label">Relation (Optional)</span>
                   <div class="tag-wrap">
                     <button type="button" class="tag-chip" data-group="connection" data-value="Crush" aria-pressed="false">
-                      ❤️ Crush
+                      Crush
                     </button>
-                    <button type="button" class="tag-chip" data-group="connection" data-value="Close Friend" aria-pressed="false">
-                      🤫 Close Friend
+                    <button type="button" class="tag-chip" data-group="connection" data-value="Friend" aria-pressed="false">
+                      Friend
                     </button>
                     <button type="button" class="tag-chip" data-group="connection" data-value="Classmate" aria-pressed="false">
-                      🏫 Classmate
+                      Classmate
                     </button>
-                    <button type="button" class="tag-chip" data-group="connection" data-value="Secret Admirer" aria-pressed="false">
-                      🕶️ Secret Admirer
+                    <button type="button" class="tag-chip" data-group="connection" data-value="Admirer" aria-pressed="false">
+                      Admirer
                     </button>
                   </div>
                 </div>
@@ -212,47 +201,46 @@
                   <span class="field-label">Gender (Optional)</span>
                   <div class="tag-wrap">
                     <button type="button" class="tag-chip" data-group="gender" data-value="Boy" aria-pressed="false">
-                      👦 Boy
+                      Boy
                     </button>
                     <button type="button" class="tag-chip" data-group="gender" data-value="Girl" aria-pressed="false">
-                      👧 Girl
+                      Girl
                     </button>
                   </div>
                 </div>
               </div>
 
-              <p class="trust-note">
-                🔒 100% anonymous • your identity is completely safe
-              </p>
+              <p class="trust-note">100% anonymous · tagged automatically via Mesgly Web</p>
 
               <p id="conf-submit-error" class="alert-error" role="alert" hidden></p>
 
               <button type="submit" id="conf-submit-btn" class="btn-primary">
-                <span id="conf-submit-label">Send Anonymous Message 🤫</span>
+                <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span id="conf-submit-label">Send Anonymous Message</span>
               </button>
             </form>
           </div>
 
-          <!-- Success State -->
           <div id="conf-success" class="empty-state" hidden>
-            <div class="state-badge success" aria-hidden="true">✓</div>
-            <h2 class="state-title">✅ আপনার গোপন মেসেজ সফলভাবে পৌঁছে গেছে!</h2>
+            <h2 class="state-title">আপনার গোপন মেসেজ সফলভাবে পৌঁছে গেছে!</h2>
             <p class="state-desc">
-              Your confession has been delivered anonymously straight to their Telegram inbox.
+              Your confession was delivered anonymously to their Telegram inbox.
             </p>
             <div class="stack-actions">
               <a
                 href="https://t.me/MesglyBot"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="btn-primary"
+                class="btn-primary btn-wrap"
               >
-                আপনিও কি বন্ধুদের গোপন মেসেজ পেতে চান? @MesglyBot-এ নিজের লিংক তৈরি করুন!
+                আপনিও নিজের সিক্রেট লিংক তৈরি করুন — @MesglyBot
               </a>
               <button type="button" id="conf-another-btn" class="btn-secondary">
                 Send Another Message
               </button>
-              <a href="./" class="btn-ghost">Open Web Dashboard</a>
+              <a href="./" class="btn-ghost">Open Web Console</a>
             </div>
           </div>
         </section>
@@ -283,270 +271,349 @@
     </div>
 
     <!-- ============================================================
-         MODE 2: FULL MESGLY-WEB DASHBOARD PLATFORM (Root Visit)
+         MODE 2: TELEGRAM WEB-STYLE CLIENT WORKSPACE
          ============================================================ -->
-    <div id="dashboard-app" class="app-layout" hidden>
-      <!-- Mobile Drawer Backdrop -->
-      <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
-
-      <!-- Fixed Desktop Sidebar / Mobile Slide-out Drawer -->
-      <aside id="app-sidebar" class="sidebar" aria-label="Application Navigation">
-        <div class="sidebar-top">
-          <a href="./" class="brand-lockup" aria-label="Mesgly Home">
-            <svg class="brand-svg" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="sideLogoGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#8B5CF6" />
-                  <stop offset="100%" stop-color="#06B6D4" />
-                </linearGradient>
-              </defs>
-              <rect width="40" height="40" rx="12" fill="url(#sideLogoGrad)" fill-opacity="0.16" />
-              <rect x="0.5" y="0.5" width="39" height="39" rx="11.5" stroke="url(#sideLogoGrad)" stroke-opacity="0.45" />
-              <path
-                d="M11 15.5C11 12.46 13.46 10 16.5 10H23.5C27.64 10 31 13.36 31 17.5V21.5C31 25.64 27.64 29 23.5 29H18.2L12.5 32.5V28.3C11.55 27.35 11 26.05 11 24.6V15.5Z"
-                fill="url(#sideLogoGrad)"
-              />
-              <circle cx="17.5" cy="19.5" r="1.5" fill="#070811" />
-              <circle cx="21.5" cy="19.5" r="1.5" fill="#070811" />
-              <circle cx="25.5" cy="19.5" r="1.5" fill="#070811" />
-            </svg>
-            <span class="brand-wordmark">Mesgly</span>
-          </a>
-
+    <div id="dashboard-app" class="app-shell" hidden>
+      <!-- Fixed Telegram-Style Top Header Bar -->
+      <header class="tg-topbar">
+        <div class="topbar-left">
           <button
             type="button"
-            id="drawer-close-btn"
-            class="icon-btn mobile-only-btn"
-            aria-label="Close navigation menu"
+            id="topbar-menu-btn"
+            class="icon-btn"
+            aria-label="Toggle navigation drawer"
+            aria-expanded="false"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
             </svg>
           </button>
+
+          <a href="./" class="brand-lockup" aria-label="Mesgly Console">
+            <svg class="brand-svg" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+              <rect width="40" height="40" rx="12" fill="#3390ec" />
+              <path
+                d="M11 16C11 13.24 13.24 11 16 11H24C26.76 11 29 13.24 29 16V22C29 24.76 26.76 27 24 27H18.5L13 31V26.4C11.75 25.48 11 23.84 11 22V16Z"
+                fill="#ffffff"
+              />
+            </svg>
+            <div class="brand-stack">
+              <span class="brand-wordmark">Mesgly</span>
+              <span class="brand-online-status">online</span>
+            </div>
+          </a>
         </div>
 
-        <!-- Synced Account Strip -->
-        <div class="sidebar-user">
-          <div id="sidebar-avatar" class="avatar-sm" aria-hidden="true">M</div>
-          <div class="sidebar-user-meta">
-            <div class="sidebar-user-name-row">
-              <span id="sidebar-user-name" class="sidebar-user-name">Guest User</span>
-              <span id="sidebar-verified-icon" class="verified-mark" title="Telegram Verified" hidden>
-                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                  <path
-                    fill-rule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                    clip-rule="evenodd"
-                  />
-                </svg>
-              </span>
+        <div class="topbar-right">
+          <button type="button" id="header-coins-btn" class="topbar-coin-btn" title="Open Coin & VIP Shop">
+            <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v10M9.5 9.5h5" stroke-linecap="round" />
+            </svg>
+            <span id="header-coins-value" class="tabular-nums">0</span>
+          </button>
+
+          <button type="button" id="header-avatar-btn" class="topbar-avatar-btn" aria-label="Open Telegram Profile">
+            <span id="header-avatar-initial">G</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+
+      <!-- Telegram-Style Sliding Drawer Menu -->
+      <aside id="app-sidebar" class="sidebar" aria-label="Telegram Navigation Drawer">
+        <div class="drawer-profile-header">
+          <div class="drawer-profile-top">
+            <div class="drawer-user-row">
+              <div class="drawer-avatar" aria-hidden="true">
+                <span id="drawer-avatar-initial">G</span>
+              </div>
+              <div class="drawer-user-meta">
+                <span id="drawer-user-name" class="drawer-user-name">Guest User</span>
+                <span id="drawer-user-id" class="drawer-user-id allow-copy">Web Session</span>
+              </div>
             </div>
-            <span id="sidebar-user-sub" class="sidebar-user-sub">Not linked · 10 Coins</span>
+
+            <button
+              type="button"
+              id="drawer-close-btn"
+              class="icon-btn mobile-only-btn"
+              aria-label="Close navigation drawer"
+            >
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="drawer-wallet-bar">
+            <span class="drawer-wallet-balance tabular-nums">
+              <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v10M9.5 9.5h5" stroke-linecap="round" />
+              </svg>
+              <span id="drawer-coins-value">0 Coins</span>
+            </span>
+            <button type="button" id="drawer-recharge-btn" class="drawer-recharge-btn">
+              Recharge
+            </button>
           </div>
         </div>
 
-        <!-- Module Navigation -->
-        <nav class="sidebar-nav" aria-label="Dashboard Modules">
-          <button type="button" class="nav-item is-active" data-module="home">
-            <span class="nav-emoji" aria-hidden="true">🏠</span>
-            <span class="nav-label">Home Dashboard</span>
-          </button>
-          <button type="button" class="nav-item" data-module="messages">
-            <span class="nav-emoji" aria-hidden="true">📬</span>
-            <span class="nav-label">People Messages</span>
-            <span id="nav-msg-count" class="nav-count tabular-nums">0</span>
-          </button>
-          <button type="button" class="nav-item" data-module="chatbot">
-            <span class="nav-emoji" aria-hidden="true">🤖</span>
-            <span class="nav-label">Mesgly Chatbot</span>
-          </button>
-          <button type="button" class="nav-item" data-module="shop">
-            <span class="nav-emoji" aria-hidden="true">💰</span>
-            <span class="nav-label">Coin Shop &amp; Wallet</span>
-          </button>
-          <button type="button" class="nav-item" data-module="leaderboard">
-            <span class="nav-emoji" aria-hidden="true">🏆</span>
-            <span class="nav-label">Leaderboards</span>
-          </button>
-          <button type="button" class="nav-item" data-module="profile">
-            <span class="nav-emoji" aria-hidden="true">⚙️</span>
-            <span class="nav-label">Profile &amp; Connect</span>
-          </button>
-          <button type="button" id="nav-admin-btn" class="nav-item nav-admin" data-module="admin" hidden>
-            <span class="nav-emoji" aria-hidden="true">👑</span>
-            <span class="nav-label">Master Admin Center</span>
-          </button>
-        </nav>
+        <nav class="drawer-scroll" aria-label="Primary Navigation">
+          <div class="drawer-group">
+            <p class="drawer-category">── MAIN ──</p>
 
-        <div class="sidebar-bottom">
-          <button type="button" id="sidebar-studio-btn" class="sidebar-studio-btn">
-            <span aria-hidden="true">📞</span>
-            <span>Contact &amp; Artheid Studio</span>
-          </button>
-        </div>
+            <button type="button" class="nav-item is-active" data-module="home">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 10.5L12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10.5z" stroke-linejoin="round" />
+              </svg>
+              <span class="nav-label">Home Dashboard</span>
+            </button>
+
+            <button type="button" class="nav-item" data-module="messages">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <path d="M3 7l9 6 9-6" />
+              </svg>
+              <span class="nav-label">People Messages</span>
+              <span id="nav-msg-count" class="nav-meta-count tabular-nums">0</span>
+            </button>
+
+            <button type="button" class="nav-item" data-module="chatbot">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <span class="nav-label">Live Chatbot</span>
+            </button>
+          </div>
+
+          <div class="drawer-group">
+            <p class="drawer-category">── REWARDS &amp; SHOP ──</p>
+
+            <button type="button" class="nav-item" data-module="shop">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="9" cy="20" r="1.5" />
+                <circle cx="17" cy="20" r="1.5" />
+                <path d="M3 4h2l2.4 10.5a2 2 0 0 0 2 1.5h7.6a2 2 0 0 0 1.9-1.4L21 8H7" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="nav-label">Coin &amp; VIP Shop</span>
+            </button>
+
+            <button type="button" class="nav-item" data-module="spin">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 12l5-5M12 3v9M12 12l-6.5 4" stroke-linecap="round" />
+              </svg>
+              <span class="nav-label">Lucky Spin (0–500)</span>
+            </button>
+
+            <button type="button" class="nav-item" data-module="leaderboard">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0V4zM5 4h2v4a3 3 0 0 1-2-2.8V4zm14 0h-2v4a3 3 0 0 0 2-2.8V4z" />
+              </svg>
+              <span class="nav-label">Leaderboards</span>
+            </button>
+
+            <button type="button" class="nav-item" data-module="crush">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+              </svg>
+              <span class="nav-label">Crush Match</span>
+            </button>
+          </div>
+
+          <div class="drawer-group">
+            <p class="drawer-category">── ACCOUNT &amp; SECURITY ──</p>
+
+            <button type="button" class="nav-item" data-module="profile">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span class="nav-label">Connect Telegram</span>
+            </button>
+
+            <button type="button" class="nav-item" data-module="transfer">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="nav-label">Transfer Coins</span>
+            </button>
+          </div>
+
+          <div id="admin-drawer-group" class="drawer-group" hidden>
+            <p class="drawer-category">── ADMIN ──</p>
+            <button type="button" id="nav-admin-btn" class="nav-item nav-admin" data-module="admin" hidden>
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z" />
+              </svg>
+              <span class="nav-label">Master Admin Center</span>
+            </button>
+          </div>
+
+          <div class="drawer-group">
+            <p class="drawer-category">── OFFICIAL ARTHEID ──</p>
+
+            <a
+              href="https://support.artheid.workers.dev/pages/app-home?app=mesgly"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="nav-item"
+            >
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" stroke-linecap="round" />
+              </svg>
+              <span class="nav-label">Support &amp; Docs</span>
+            </a>
+
+            <button type="button" id="sidebar-studio-btn" class="nav-item">
+              <svg class="nav-left-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
+              </svg>
+              <span class="nav-label">Contact Studio</span>
+            </button>
+          </div>
+        </nav>
       </aside>
 
-      <!-- Workspace Content Area -->
+      <!-- Workspace Content -->
       <div class="workspace-wrapper">
-        <header class="workspace-header">
-          <div class="header-left">
-            <h1 id="active-module-title" class="workspace-title">Home Dashboard</h1>
-            <p id="maintenance-banner-text" class="maintenance-note" hidden>
-              Maintenance Mode Active
-            </p>
-          </div>
-
-          <div class="header-actions">
-            <button type="button" id="header-coins-btn" class="coin-readout-btn" title="Open Coin Shop">
-              <span aria-hidden="true">🪙</span>
-              <span id="header-coins-value" class="tabular-nums">10</span>
-              <span class="coin-unit">Coins</span>
-            </button>
-            <button type="button" id="header-connect-btn" class="btn-accent-outline btn-sm">
-              Connect Telegram
-            </button>
-          </div>
-        </header>
-
         <main class="workspace-main">
+          <div class="view-header-bar">
+            <div>
+              <h1 id="active-module-title" class="view-title">Home Dashboard</h1>
+              <p id="active-module-subtitle" class="view-subtitle">
+                Personal secret link, inbox activity, coin wallet &amp; lucky spin
+              </p>
+            </div>
+          </div>
+
+          <p id="maintenance-banner-text" class="alert-error" hidden>
+            Maintenance Mode is active across Mesgly.
+          </p>
+
           <!-- MODULE 1: HOME DASHBOARD -->
           <section id="module-home" class="module-view">
-            <!-- Stat Cards -->
             <div class="stats-grid">
-              <div class="glass-panel stat-card">
-                <span class="stat-label">Coin Balance</span>
-                <strong id="stat-coins" class="stat-value tabular-nums">10</strong>
-                <span class="stat-sub">Available wallet balance</span>
-              </div>
-              <div class="glass-panel stat-card">
-                <span class="stat-label">Received Confessions</span>
-                <strong id="stat-messages" class="stat-value tabular-nums">0</strong>
-                <span class="stat-sub">Anonymous inbox total</span>
-              </div>
-              <div class="glass-panel stat-card">
-                <span class="stat-label">Account Status</span>
-                <strong id="stat-tier" class="stat-value">Standard</strong>
-                <span id="stat-tier-sub" class="stat-sub">Connect Telegram to verify</span>
-              </div>
-              <div class="glass-panel stat-card">
-                <span class="stat-label">Telegram Link</span>
-                <strong id="stat-binding" class="stat-value">Unbound</strong>
-                <span id="stat-binding-sub" class="stat-sub">1-to-1 permanent lock</span>
-              </div>
+              <button type="button" class="metric-card" data-jump-module="messages">
+                <div class="metric-head">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <path d="M3 7l9 6 9-6" />
+                  </svg>
+                  <span>Received Messages</span>
+                </div>
+                <strong id="stat-messages" class="metric-value tabular-nums">0 Messages</strong>
+                <span class="metric-sub">Open anonymous inbox</span>
+              </button>
+
+              <button type="button" class="metric-card" data-jump-module="shop">
+                <div class="metric-head">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v10M9.5 9.5h5" stroke-linecap="round" />
+                  </svg>
+                  <span>Coin Balance</span>
+                </div>
+                <strong id="stat-coins" class="metric-value tabular-nums">0 Coins</strong>
+                <span class="metric-sub">Recharge or buy VIP</span>
+              </button>
+
+              <button type="button" class="metric-card" data-jump-module="spin">
+                <div class="metric-head">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 12l5-5M12 3v9" stroke-linecap="round" />
+                  </svg>
+                  <span>Lucky Spin (0–500)</span>
+                </div>
+                <strong id="stat-spin-status" class="metric-value">Ready</strong>
+                <span id="stat-spin-sub" class="metric-sub">Tap to spin daily wheel</span>
+              </button>
+
+              <button type="button" class="metric-card" data-jump-module="profile">
+                <div class="metric-head">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="5" y="11" width="14" height="10" rx="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                  <span>Telegram 1-to-1</span>
+                </div>
+                <strong id="stat-binding" class="metric-value">Unbound</strong>
+                <span id="stat-binding-sub" class="metric-sub">Link via 6-digit OTP</span>
+              </button>
             </div>
 
-            <!-- Copyable Secret Link Panel -->
-            <div class="glass-panel link-panel">
+            <!-- Personal Secret Link -->
+            <div class="console-card">
               <div class="panel-header">
                 <div>
-                  <h2 class="panel-title">Your Secret Confession Link</h2>
+                  <div class="panel-title-row">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                    </svg>
+                    <h2 class="panel-title">Personal Secret Link</h2>
+                  </div>
                   <p id="secret-link-hint" class="panel-subtitle">
-                    Share this link on Instagram, WhatsApp, or Facebook to receive anonymous messages.
+                    Share this link anywhere to receive anonymous confessions.
                   </p>
                 </div>
-                <div class="panel-actions-inline">
-                  <button type="button" id="open-test-link-btn" class="btn-ghost btn-sm">
-                    Preview Form
-                  </button>
-                </div>
+                <button type="button" id="open-test-link-btn" class="btn-tonal btn-sm">
+                  Preview Form
+                </button>
               </div>
 
               <div class="copy-bar">
-                <label for="secret-link-input" class="sr-only">Secret confession URL</label>
+                <label for="secret-link-input" class="sr-only">Secret link</label>
                 <input
                   id="secret-link-input"
                   type="text"
                   readonly
-                  class="field-input allow-copy mono-input"
+                  class="field-input allow-copy mono-code"
                   value="https://mesgly.artheid.workers.dev/?u=guest"
                 />
                 <button type="button" id="copy-link-btn" class="btn-primary btn-inline">
-                  Copy Link
+                  <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  <span>Copy Link</span>
                 </button>
               </div>
             </div>
 
-            <!-- Split: Crush Radar + Daily Spin -->
-            <div class="split-grid">
-              <!-- Crush Radar -->
-              <div class="glass-panel radar-panel">
-                <div class="panel-header">
-                  <div>
-                    <h2 class="panel-title">Crush Radar</h2>
-                    <p class="panel-subtitle">
-                      Live anonymous connection breakdown across your inbox
-                    </p>
-                  </div>
-                  <button type="button" id="radar-scan-btn" class="btn-secondary btn-sm">
-                    Scan Signals
-                  </button>
-                </div>
-
-                <div class="radar-body">
-                  <div class="radar-dial" aria-hidden="true">
-                    <div class="radar-ring outer"></div>
-                    <div class="radar-ring inner"></div>
-                    <div id="radar-sweep" class="radar-sweep"></div>
-                    <div class="radar-core">💘</div>
-                  </div>
-
-                  <div class="radar-metrics">
-                    <div class="radar-row">
-                      <span>❤️ Crush Signals</span>
-                      <strong id="radar-crush" class="tabular-nums">0</strong>
-                    </div>
-                    <div class="radar-row">
-                      <span>🕶️ Secret Admirers</span>
-                      <strong id="radar-admirer" class="tabular-nums">0</strong>
-                    </div>
-                    <div class="radar-row">
-                      <span>🤫 Close Friends</span>
-                      <strong id="radar-friend" class="tabular-nums">0</strong>
-                    </div>
-                    <div class="radar-row">
-                      <span>🏫 Classmates</span>
-                      <strong id="radar-classmate" class="tabular-nums">0</strong>
-                    </div>
-                  </div>
+            <!-- Quick Send to Anyone by Telegram UID -->
+            <div class="console-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Send Secret Message to Someone</h2>
+                  <p class="panel-subtitle">
+                    Enter a friend's Telegram UID or username to open their anonymous NGL confession card.
+                  </p>
                 </div>
               </div>
-
-              <!-- Daily Spin (0-500 Coins) -->
-              <div class="glass-panel spin-panel">
-                <div class="panel-header">
-                  <div>
-                    <h2 class="panel-title">Daily Spin (0–500 Coins)</h2>
-                    <p class="panel-subtitle">
-                      Spin once every 24 hours for bonus wallet coins
-                    </p>
-                  </div>
-                </div>
-
-                <div class="spin-stage">
-                  <div class="spin-wheel-wrap">
-                    <div class="spin-pointer" aria-hidden="true">▼</div>
-                    <div id="spin-wheel" class="spin-wheel">
-                      <span class="wheel-center">0–500</span>
-                    </div>
-                  </div>
-
-                  <div class="spin-controls">
-                    <p id="spin-status-text" class="spin-status">
-                      Your daily lucky spin is ready!
-                    </p>
-                    <button type="button" id="daily-spin-btn" class="btn-primary">
-                      Spin Now (0–500 Coins)
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <form id="quick-target-form" class="copy-bar" novalidate>
+                <label for="quick-target-input" class="sr-only">Recipient Telegram UID or username</label>
+                <input
+                  id="quick-target-input"
+                  type="text"
+                  class="field-input allow-copy"
+                  placeholder="Enter recipient UID or @username..."
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn-secondary btn-inline">Open Send Form</button>
+              </form>
             </div>
           </section>
 
           <!-- MODULE 2: PEOPLE MESSAGES -->
           <section id="module-messages" class="module-view" hidden>
             <div class="module-toolbar">
-              <div class="segmented-tabs" role="tablist" aria-label="Filter inbox messages">
+              <div class="segmented-tabs" role="tablist">
                 <button type="button" class="seg-tab is-active" data-msg-filter="all">All</button>
                 <button type="button" class="seg-tab" data-msg-filter="unlocked">Unlocked</button>
                 <button type="button" class="seg-tab" data-msg-filter="locked">Locked</button>
@@ -556,7 +623,7 @@
                 <button type="button" id="refresh-messages-btn" class="btn-secondary btn-sm">
                   Refresh Inbox
                 </button>
-                <button type="button" id="simulate-msg-btn" class="btn-ghost btn-sm">
+                <button type="button" id="simulate-msg-btn" class="btn-tonal btn-sm">
                   Test Confession
                 </button>
               </div>
@@ -565,22 +632,27 @@
             <div id="messages-list" class="messages-grid"></div>
           </section>
 
-          <!-- MODULE 3: MESGLY CHATBOT (@MesglyBot) -->
+          <!-- MODULE 3: LIVE CHATBOT -->
           <section id="module-chatbot" class="module-view" hidden>
-            <div class="glass-panel chat-shell">
+            <div class="console-card chat-shell">
               <div class="chat-header">
                 <div class="chat-bot-id">
-                  <div class="avatar-sm bot-avatar" aria-hidden="true">🤖</div>
+                  <div class="bot-badge-avatar" aria-hidden="true">
+                    <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="4" y="6" width="16" height="12" rx="3" />
+                      <path d="M12 2v4M9 11h.01M15 11h.01M9 15h6" stroke-linecap="round" />
+                    </svg>
+                  </div>
                   <div>
-                    <h2 class="panel-title">@MesglyBot Interactive</h2>
-                    <p class="panel-subtitle">Official Telegram Bot Simulator &amp; Assistant</p>
+                    <h2 class="panel-title">@MesglyBot</h2>
+                    <p class="panel-subtitle">bot · instant inline commands</p>
                   </div>
                 </div>
                 <a
                   href="https://t.me/MesglyBot"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="btn-accent-outline btn-sm"
+                  class="btn-tonal btn-sm"
                 >
                   Open in Telegram
                 </a>
@@ -597,54 +669,60 @@
               </div>
 
               <form id="chat-form" class="chat-input-row">
-                <label for="chat-input" class="sr-only">Send command or message to @MesglyBot</label>
+                <label for="chat-input" class="sr-only">Send command to @MesglyBot</label>
                 <input
                   id="chat-input"
                   type="text"
                   class="field-input allow-copy"
-                  placeholder="Type a command like /balance or ask @MesglyBot..."
+                  placeholder="Write a message or /command..."
                   autocomplete="off"
                 />
-                <button type="submit" class="btn-primary btn-inline">Send</button>
+                <button type="submit" class="btn-primary btn-inline">
+                  <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+                  </svg>
+                  <span>Send</span>
+                </button>
               </form>
             </div>
           </section>
 
-          <!-- MODULE 4: COIN SHOP & WALLET -->
+          <!-- MODULE 4: COIN & VIP SHOP -->
           <section id="module-shop" class="module-view" hidden>
             <div class="module-toolbar">
-              <div class="segmented-tabs" role="tablist" aria-label="Shop categories">
+              <div class="segmented-tabs" role="tablist">
                 <button type="button" class="seg-tab is-active" data-shop-tab="coins">
                   Coin Packs (5)
                 </button>
                 <button type="button" class="seg-tab" data-shop-tab="vip">
                   VIP Passes (5)
                 </button>
-                <button type="button" class="seg-tab" data-shop-tab="transfer">
-                  Coin Transfer (OTP)
-                </button>
               </div>
+
+              <button type="button" id="open-checkout-modal-btn" class="btn-primary btn-sm">
+                Submit Payment &amp; TrxID
+              </button>
             </div>
 
-            <!-- Tab A: 5 Coin Packs -->
-            <div id="shop-panel-coins" class="shop-tab-panel">
+            <div id="shop-panel-coins">
               <div id="coin-packs-grid" class="packages-grid"></div>
             </div>
 
-            <!-- Tab B: 5 VIP Passes -->
-            <div id="shop-panel-vip" class="shop-tab-panel" hidden>
+            <div id="shop-panel-vip" hidden>
               <div id="vip-packs-grid" class="packages-grid"></div>
             </div>
 
-            <!-- Streamlined bKash / Nagad Checkout Box (shared for Coin Packs & VIP Passes) -->
-            <div id="checkout-panel" class="glass-panel checkout-panel">
+            <div class="console-card">
               <div class="panel-header">
                 <div>
-                  <h2 class="panel-title">bKash / Nagad Payment &amp; TrxID Submission</h2>
+                  <h2 class="panel-title">bKash &amp; Nagad Payment Numbers</h2>
                   <p id="selected-pack-summary" class="panel-subtitle">
-                    Select any Coin Pack or VIP Pass above to populate checkout details.
+                    Select any Coin Pack or VIP Pass above, then click Submit Payment &amp; TrxID.
                   </p>
                 </div>
+                <button type="button" id="shop-pay-now-btn" class="btn-tonal btn-sm">
+                  Open TrxID Form
+                </button>
               </div>
 
               <div class="payment-numbers-grid">
@@ -676,129 +754,55 @@
                 </div>
               </div>
 
-              <form id="recharge-form" class="checkout-form" novalidate>
-                <div class="checkout-fields-grid">
-                  <div class="field-group">
-                    <label for="pay-method" class="field-label">Payment Method</label>
-                    <select id="pay-method" class="field-input">
-                      <option value="bKash">bKash</option>
-                      <option value="Nagad">Nagad</option>
-                    </select>
-                  </div>
-                  <div class="field-group">
-                    <label for="pay-sender-phone" class="field-label">Sender Mobile Number</label>
-                    <input
-                      id="pay-sender-phone"
-                      type="tel"
-                      class="field-input allow-copy"
-                      placeholder="01XXXXXXXXX"
-                      required
-                    />
-                  </div>
-                  <div class="field-group">
-                    <label for="pay-trxid" class="field-label">Transaction ID (TrxID)</label>
-                    <input
-                      id="pay-trxid"
-                      type="text"
-                      class="field-input allow-copy"
-                      placeholder="e.g. BGD9K2L8X1"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <p id="recharge-error" class="alert-error" role="alert" hidden></p>
-
-                <button type="submit" id="submit-order-btn" class="btn-primary">
-                  Submit TrxID for Verification
-                </button>
-              </form>
-
               <div class="orders-history-wrap">
                 <h3 class="sub-heading">Recent Recharge &amp; VIP Orders</h3>
-                <div id="user-orders-list" class="orders-list"></div>
-              </div>
-            </div>
-
-            <!-- Tab C: Coin Transfer System (Telegram Exclusive + OTP + 10% Burn Tax) -->
-            <div id="shop-panel-transfer" class="shop-tab-panel" hidden>
-              <div class="glass-panel transfer-panel">
-                <div class="panel-header">
-                  <div>
-                    <h2 class="panel-title">Coin Transfer &amp; Gifting (Telegram Exclusive)</h2>
-                    <p class="panel-subtitle">
-                      Send coins to friends safely with 6-digit @MesglyBot OTP verification and a 10% coin burn tax.
-                    </p>
-                  </div>
-                </div>
-
-                <!-- Eligibility Gate when not connected -->
-                <div id="transfer-gate-locked" class="gate-notice" hidden>
-                  <p class="gate-title">🔒 Telegram Connection Required</p>
-                  <p class="gate-desc">
-                    Coin transfers are strictly locked to Telegram-connected accounts to prevent multi-account exploits. Link your Telegram account first to unlock transfers.
-                  </p>
-                  <button type="button" id="transfer-go-connect-btn" class="btn-primary btn-inline">
-                    Go to Connect Telegram
-                  </button>
-                </div>
-
-                <!-- Transfer Form when connected -->
-                <form id="transfer-form" class="form-stack" novalidate hidden>
-                  <div class="checkout-fields-grid">
-                    <div class="field-group">
-                      <label for="transfer-recipient" class="field-label">
-                        Recipient Telegram UID or Username
-                      </label>
-                      <input
-                        id="transfer-recipient"
-                        type="text"
-                        class="field-input allow-copy"
-                        placeholder="e.g. 123456789 or @friend"
-                        required
-                      />
-                    </div>
-                    <div class="field-group">
-                      <label for="transfer-amount" class="field-label">
-                        Amount to Send (Coins)
-                      </label>
-                      <input
-                        id="transfer-amount"
-                        type="number"
-                        min="10"
-                        step="1"
-                        class="field-input allow-copy"
-                        placeholder="Enter coin amount (min 10)"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div class="tax-preview-box">
-                    <div class="tax-row">
-                      <span>Recipient Receives (90%)</span>
-                      <strong id="transfer-net-preview" class="tabular-nums">0 Coins</strong>
-                    </div>
-                    <div class="tax-row">
-                      <span>10% Coin Burn Tax</span>
-                      <strong id="transfer-burn-preview" class="tabular-nums text-amber">0 Coins</strong>
-                    </div>
-                  </div>
-
-                  <p id="transfer-error" class="alert-error" role="alert" hidden></p>
-
-                  <button type="submit" id="request-transfer-otp-btn" class="btn-primary">
-                    Send 6-Digit Transfer OTP to @MesglyBot
-                  </button>
-                </form>
+                <div id="user-orders-list" class="tg-table-wrap"></div>
               </div>
             </div>
           </section>
 
-          <!-- MODULE 5: DUAL LEADERBOARDS -->
+          <!-- MODULE 5: LUCKY SPIN (0-500 WEIGHTED) -->
+          <section id="module-spin" class="module-view" hidden>
+            <div class="console-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Daily Lucky Spin (0–500 Coins)</h2>
+                  <p class="panel-subtitle">
+                    Weighted reward wheel with decreasing odds above 100 coins · 24-hour cooldown
+                  </p>
+                </div>
+              </div>
+
+              <div class="spin-stage">
+                <div class="spin-wheel-wrap">
+                  <svg class="spin-pointer" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 19L4 6h16l-8 13z" />
+                  </svg>
+                  <div id="spin-wheel" class="spin-wheel">
+                    <span class="wheel-center">0–500</span>
+                  </div>
+                </div>
+
+                <div class="spin-controls">
+                  <p id="spin-status-text" class="spin-status">
+                    Your daily weighted lucky spin is ready.
+                  </p>
+                  <button type="button" id="daily-spin-btn" class="btn-primary btn-inline">
+                    <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M23 4v6h-6M1 20v-6h6" stroke-linecap="round" stroke-linejoin="round" />
+                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                    </svg>
+                    <span>Spin Now (0–500 Coins)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- MODULE 6: LEADERBOARDS -->
           <section id="module-leaderboard" class="module-view" hidden>
             <div class="module-toolbar">
-              <div class="segmented-tabs" role="tablist" aria-label="Leaderboard categories">
+              <div class="segmented-tabs" role="tablist">
                 <button type="button" class="seg-tab is-active" data-lb-tab="messages">
                   Most Messages
                 </button>
@@ -806,32 +810,79 @@
                   Rich List (Coins)
                 </button>
               </div>
-
               <button type="button" id="refresh-lb-btn" class="btn-secondary btn-sm">
                 Refresh Rankings
               </button>
             </div>
 
-            <div class="glass-panel leaderboard-panel">
-              <div id="leaderboard-list" class="leaderboard-list"></div>
+            <div class="console-card">
+              <div id="leaderboard-list" class="tg-table-wrap"></div>
             </div>
           </section>
 
-          <!-- MODULE 6: PROFILE & TELEGRAM 1-TO-1 CONNECT -->
+          <!-- MODULE 7: CRUSH MATCH -->
+          <section id="module-crush" class="module-view" hidden>
+            <div class="console-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Crush Match Signals</h2>
+                  <p class="panel-subtitle">
+                    Relation breakdown from your received anonymous confessions
+                  </p>
+                </div>
+                <button type="button" id="radar-scan-btn" class="btn-tonal btn-sm">
+                  Scan Signals
+                </button>
+              </div>
+
+              <div class="radar-body">
+                <div class="radar-dial" aria-hidden="true">
+                  <div class="radar-ring outer"></div>
+                  <div class="radar-ring inner"></div>
+                  <div id="radar-sweep" class="radar-sweep"></div>
+                  <svg class="svg-icon radar-core" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                  </svg>
+                </div>
+
+                <div class="radar-metrics">
+                  <div class="radar-row">
+                    <span>Crush Matches</span>
+                    <strong id="radar-crush" class="tabular-nums">0</strong>
+                  </div>
+                  <div class="radar-row">
+                    <span>Secret Admirers</span>
+                    <strong id="radar-admirer" class="tabular-nums">0</strong>
+                  </div>
+                  <div class="radar-row">
+                    <span>Friends</span>
+                    <strong id="radar-friend" class="tabular-nums">0</strong>
+                  </div>
+                  <div class="radar-row">
+                    <span>Classmates</span>
+                    <strong id="radar-classmate" class="tabular-nums">0</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="crush-messages-list" class="messages-grid"></div>
+          </section>
+
+          <!-- MODULE 8: CONNECT TELEGRAM (PROFILE & 1-TO-1 LOCK) -->
           <section id="module-profile" class="module-view" hidden>
             <div class="profile-grid">
-              <!-- Synced Account Card -->
-              <div class="glass-panel profile-summary-card">
+              <div class="console-card">
                 <div class="profile-hero-row">
-                  <div id="profile-avatar" class="avatar-circle" aria-hidden="true">M</div>
+                  <div id="profile-avatar" class="avatar-circle" aria-hidden="true">G</div>
                   <div class="profile-identity">
                     <div class="profile-name-row">
-                      <h2 id="profile-display-name" class="panel-title">Guest Session</h2>
-                      <span id="profile-verified-badge" class="status-tag verified" hidden>
-                        ✓ Telegram Verified
+                      <h2 id="profile-display-name" class="panel-title">Guest User</h2>
+                      <span id="profile-verified-badge" class="status-text verified" hidden>
+                        · Telegram Verified
                       </span>
-                      <span id="profile-vip-badge" class="status-tag vip" hidden>
-                        👑 VIP
+                      <span id="profile-vip-badge" class="status-text vip" hidden>
+                        · VIP Active
                       </span>
                     </div>
                     <p id="profile-username" class="panel-subtitle">No Telegram handle linked</p>
@@ -849,31 +900,27 @@
                   </div>
                   <div class="meta-row">
                     <span>Live Coin Balance</span>
-                    <strong id="profile-coins" class="tabular-nums">10 Coins</strong>
+                    <strong id="profile-coins" class="tabular-nums">0 Coins</strong>
                   </div>
                   <div class="meta-row">
                     <span>Bound Secret Link</span>
-                    <code id="profile-bound-link" class="allow-copy mono-code truncate-code">
+                    <code id="profile-bound-link" class="allow-copy mono-code">
                       https://mesgly.artheid.workers.dev/?u=guest
                     </code>
                   </div>
                 </div>
               </div>
 
-              <!-- Connect / Ownership Transfer Panel -->
-              <div class="glass-panel binding-panel">
-                <!-- Unconnected Flow -->
+              <div class="console-card">
                 <div id="telegram-connect-box">
-                  <h2 class="panel-title">Connect Telegram (1-to-1 Permanent Binding)</h2>
+                  <h2 class="panel-title">Connect Telegram (1-to-1 OTP Lock)</h2>
                   <p class="panel-subtitle">
-                    Enter your Telegram UID or @username. The Brain will send a 6-digit verification OTP to @MesglyBot to permanently bind your web and bot profiles.
+                    Submit your Telegram UID or username. @MesglyBot sends a 6-digit OTP to bind your web and bot sessions 1-to-1.
                   </p>
 
-                  <form id="telegram-connect-form" class="form-stack" novalidate>
+                  <form id="telegram-connect-form" class="form-stack" style="margin-top:14px" novalidate>
                     <div class="field-group">
-                      <label for="tg-connect-input" class="field-label">
-                        Telegram UID or @username
-                      </label>
+                      <label for="tg-connect-input" class="field-label">Telegram UID or @username</label>
                       <input
                         id="tg-connect-input"
                         type="text"
@@ -889,19 +936,18 @@
                   </form>
                 </div>
 
-                <!-- Connected Flow (Lock + Ownership Transfer / Unlink) -->
                 <div id="telegram-locked-box" hidden>
                   <h2 class="panel-title">1-to-1 Telegram Lock Active</h2>
                   <p class="panel-subtitle">
-                    Your Telegram account is permanently bound (is_connected: true) to this web session and cannot be linked elsewhere simultaneously.
+                    This Telegram account is permanently bound (is_connected: true) to this web session. Transferring ownership requires a 6-digit security OTP sent to @MesglyBot.
                   </p>
 
-                  <div class="stack-actions">
+                  <div class="stack-actions" style="margin-top:14px">
                     <button type="button" id="sync-tg-profile-btn" class="btn-secondary">
                       Sync Live Profile &amp; Coins
                     </button>
-                    <button type="button" id="request-unlink-btn" class="btn-danger-outline">
-                      Transfer / Unlink Ownership
+                    <button type="button" id="request-unlink-btn" class="btn-danger">
+                      Transfer / Unlink Ownership (OTP)
                     </button>
                   </div>
                 </div>
@@ -909,39 +955,105 @@
             </div>
           </section>
 
-          <!-- MODULE 7: MASTER ADMIN CENTER (Hidden unless UID === ADMIN_ID) -->
+          <!-- MODULE 9: TRANSFER COINS -->
+          <section id="module-transfer" class="module-view" hidden>
+            <div class="console-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Transfer Coins (Telegram Exclusive)</h2>
+                  <p class="panel-subtitle">
+                    Requires 1-to-1 Telegram binding, 6-digit confirmation OTP via @MesglyBot, and 10% coin burn tax.
+                  </p>
+                </div>
+              </div>
+
+              <div id="transfer-gate-locked" class="gate-notice" hidden>
+                <p class="gate-title">Telegram Connection Required</p>
+                <p class="gate-desc">
+                  Coin transfers are exclusively available to Telegram-connected accounts to prevent multi-account exploits.
+                </p>
+                <button type="button" id="transfer-go-connect-btn" class="btn-primary btn-inline">
+                  Go to Connect Telegram
+                </button>
+              </div>
+
+              <form id="transfer-form" class="form-stack" novalidate hidden>
+                <div class="checkout-fields-grid">
+                  <div class="field-group">
+                    <label for="transfer-recipient" class="field-label">
+                      Recipient Telegram UID or @username
+                    </label>
+                    <input
+                      id="transfer-recipient"
+                      type="text"
+                      class="field-input allow-copy"
+                      placeholder="e.g. 123456789 or @friend"
+                      required
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label for="transfer-amount" class="field-label">Amount (Coins)</label>
+                    <input
+                      id="transfer-amount"
+                      type="number"
+                      min="10"
+                      step="1"
+                      class="field-input allow-copy"
+                      placeholder="Enter amount (min 10)"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div class="tax-preview-box">
+                  <div class="tax-row">
+                    <span>Recipient Credited (90%)</span>
+                    <strong id="transfer-net-preview" class="tabular-nums">0 Coins</strong>
+                  </div>
+                  <div class="tax-row">
+                    <span>10% Coin Burn Tax</span>
+                    <strong id="transfer-burn-preview" class="tabular-nums">0 Coins</strong>
+                  </div>
+                </div>
+
+                <p id="transfer-error" class="alert-error" role="alert" hidden></p>
+                <button type="submit" id="request-transfer-otp-btn" class="btn-primary">
+                  Send 6-Digit Transfer OTP to @MesglyBot
+                </button>
+              </form>
+            </div>
+          </section>
+
+          <!-- MODULE 10: MASTER ADMIN CENTER -->
           <section id="module-admin" class="module-view" hidden>
             <div class="admin-top-grid">
-              <!-- iOS-Style Global Switches -->
-              <div class="glass-panel admin-switches-panel">
+              <div class="console-card">
                 <h2 class="panel-title">Global System Switches</h2>
                 <div class="switch-list">
                   <div class="switch-row">
                     <div>
                       <strong>Maintenance Mode</strong>
-                      <span class="switch-desc">Pause public writes during system updates</span>
+                      <span class="switch-desc">Toggle maintenance lock across Mesgly</span>
                     </div>
-                    <label class="ios-switch">
+                    <label class="tg-switch">
                       <input type="checkbox" id="switch-maintenance" />
-                      <span class="ios-slider"></span>
+                      <span class="tg-slider"></span>
                     </label>
                   </div>
-
                   <div class="switch-row">
                     <div>
                       <strong>Sponsor Ads</strong>
-                      <span class="switch-desc">Toggle sponsored placements across Mesgly</span>
+                      <span class="switch-desc">Toggle sponsor ad placements</span>
                     </div>
-                    <label class="ios-switch">
+                    <label class="tg-switch">
                       <input type="checkbox" id="switch-ads" />
-                      <span class="ios-slider"></span>
+                      <span class="tg-slider"></span>
                     </label>
                   </div>
                 </div>
               </div>
 
-              <!-- Pending Orders Queue -->
-              <div class="glass-panel admin-orders-panel">
+              <div class="console-card">
                 <div class="panel-header">
                   <div>
                     <h2 class="panel-title">Pending Payment Approvals</h2>
@@ -955,21 +1067,31 @@
               </div>
             </div>
 
-            <!-- Unlimited User Grid with Live Search -->
-            <div class="glass-panel admin-users-panel">
+            <div class="console-card">
               <div class="panel-header">
                 <div>
-                  <h2 class="panel-title">All Registered Users (Unlimited Grid)</h2>
+                  <h2 class="panel-title">Registered Users (Unlimited Grid)</h2>
                   <p id="admin-user-count" class="panel-subtitle">Showing 0 users</p>
                 </div>
-                <div class="admin-search-wrap">
-                  <label for="admin-user-search" class="sr-only">Search users by name, username or UID</label>
+                <div class="admin-search-wrap input-wrap">
+                  <label for="admin-user-search" class="sr-only">Live search users</label>
                   <input
                     id="admin-user-search"
                     type="search"
-                    class="field-input allow-copy"
+                    class="field-input has-clear allow-copy"
                     placeholder="Live search UID, name, or @username..."
                   />
+                  <button
+                    type="button"
+                    id="admin-search-clear"
+                    class="input-clear-btn"
+                    aria-label="Clear search"
+                    hidden
+                  >
+                    <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+                    </svg>
+                  </button>
                 </div>
               </div>
 
@@ -978,7 +1100,6 @@
           </section>
         </main>
 
-        <!-- Branding Footer -->
         <footer class="site-footer">
           <div class="footer-links">
             <a href="https://support.artheid.workers.dev/" target="_blank" rel="noopener noreferrer">
@@ -1006,70 +1127,126 @@
           </p>
         </footer>
       </div>
-
-      <!-- Mobile Floating Bottom-Left Menu Button -->
-      <button
-        type="button"
-        id="mobile-menu-fab"
-        class="mobile-menu-fab"
-        aria-label="Open navigation menu"
-        aria-expanded="false"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
-        </svg>
-        <span>Menu</span>
-      </button>
     </div>
 
     <!-- ============================================================
          MODALS
          ============================================================ -->
-
-    <!-- 1. Welcome Modal (First-time visit) -->
+    <!-- Welcome Gift Modal -->
     <div id="modal-welcome" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
-      <div class="glass-modal">
-        <div class="modal-emblem" aria-hidden="true">🎁</div>
-        <h2 id="welcome-title" class="modal-title">Welcome to Mesgly!</h2>
+      <div class="tg-modal">
+        <h2 id="welcome-title" class="modal-title">Welcome to Mesgly</h2>
         <p class="modal-desc">
-          Your private anonymous confession hub powered by Artheid Studio &amp; @MesglyBot.
+          Anonymous confessions and clue discovery powered by @MesglyBot and Artheid Studio.
         </p>
 
         <div class="welcome-rules">
           <div class="rule-item">
-            <strong>🎁 10 Free Coins Gift</strong>
-            <span>Start immediately with 10 bonus coins credited to your session wallet.</span>
+            <strong>10 Free Welcome Coins</strong>
+            <span>Claim 10 bonus coins immediately to unlock sender clues or explore replies.</span>
           </div>
           <div class="rule-item">
-            <strong>🔒 Privacy &amp; 1-to-1 Lock</strong>
-            <span>Senders stay 100% anonymous. Link one Telegram account securely via OTP.</span>
+            <strong>Privacy &amp; 1-to-1 Lock</strong>
+            <span>Senders stay 100% anonymous. Link your Telegram UID securely via 6-digit OTP.</span>
           </div>
           <div class="rule-item">
-            <strong>🛡️ Community Rules</strong>
-            <span>Be kind and respectful. Harassment, spam, and abuse are strictly prohibited.</span>
+            <strong>Platform Rules</strong>
+            <span>Respect community safety. Harassment, spam, and abuse are strictly prohibited.</span>
           </div>
         </div>
 
         <button type="button" id="claim-welcome-btn" class="btn-primary">
-          Claim 10 Free Coins &amp; Enter
+          Claim 10 Free Coins &amp; Continue
         </button>
       </div>
     </div>
 
-    <!-- 2. Reusable 6-Digit OTP Verification Modal -->
+    <!-- TrxID Checkout Submission Modal -->
+    <div id="modal-checkout" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title" hidden>
+      <div class="tg-modal">
+        <div class="modal-header-row">
+          <h2 id="checkout-modal-title" class="modal-title">Submit bKash / Nagad TrxID</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-checkout" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <p id="checkout-modal-pack" class="modal-desc">
+          Send Money to our bKash or Nagad number and enter your TrxID below.
+        </p>
+
+        <div class="payment-numbers-grid">
+          <div class="payment-number-card">
+            <span class="payment-provider bkash">bKash Personal</span>
+            <div class="copy-inline-row">
+              <code id="modal-bkash-number" class="allow-copy payment-code">01700000000</code>
+              <button type="button" class="btn-ghost btn-sm copy-number-btn" data-copy-target="modal-bkash-number">
+                Copy
+              </button>
+            </div>
+          </div>
+          <div class="payment-number-card">
+            <span class="payment-provider nagad">Nagad Personal</span>
+            <div class="copy-inline-row">
+              <code id="modal-nagad-number" class="allow-copy payment-code">01800000000</code>
+              <button type="button" class="btn-ghost btn-sm copy-number-btn" data-copy-target="modal-nagad-number">
+                Copy
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <form id="recharge-form" class="form-stack" novalidate>
+          <div class="field-group">
+            <label for="pay-method" class="field-label">Payment Method</label>
+            <select id="pay-method" class="field-input">
+              <option value="bKash">bKash</option>
+              <option value="Nagad">Nagad</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="pay-sender-phone" class="field-label">Sender Mobile Number</label>
+            <input
+              id="pay-sender-phone"
+              type="tel"
+              class="field-input allow-copy"
+              placeholder="01XXXXXXXXX"
+              required
+            />
+          </div>
+          <div class="field-group">
+            <label for="pay-trxid" class="field-label">Transaction ID (TrxID)</label>
+            <input
+              id="pay-trxid"
+              type="text"
+              class="field-input allow-copy"
+              placeholder="e.g. BGD9K2L8X1"
+              required
+            />
+          </div>
+
+          <p id="recharge-error" class="alert-error" role="alert" hidden></p>
+          <button type="submit" class="btn-primary">Submit TrxID for Verification</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Reusable 6-Digit OTP Modal -->
     <div id="modal-otp" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="otp-modal-title" hidden>
-      <div class="glass-modal">
+      <div class="tg-modal">
         <div class="modal-header-row">
           <h2 id="otp-modal-title" class="modal-title">Enter 6-Digit OTP</h2>
-          <button type="button" class="icon-btn modal-close-btn" data-close-modal="modal-otp" aria-label="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" class="icon-btn" data-close-modal="modal-otp" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
             </svg>
           </button>
         </div>
 
         <p id="otp-modal-desc" class="modal-desc">
-          Check @MesglyBot on Telegram for your 6-digit verification code.
+          Check @MesglyBot on Telegram for your 6-digit security OTP.
         </p>
 
         <form id="otp-modal-form" class="form-stack" novalidate>
@@ -1094,13 +1271,13 @@
       </div>
     </div>
 
-    <!-- 3. Paid Reply Modal (20 Coins) -->
+    <!-- Paid Reply Modal (20 Coins) -->
     <div id="modal-reply" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="reply-modal-title" hidden>
-      <div class="glass-modal">
+      <div class="tg-modal">
         <div class="modal-header-row">
           <h2 id="reply-modal-title" class="modal-title">Anonymous Reply (20 Coins)</h2>
-          <button type="button" class="icon-btn modal-close-btn" data-close-modal="modal-reply" aria-label="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" class="icon-btn" data-close-modal="modal-reply" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
             </svg>
           </button>
@@ -1117,20 +1294,18 @@
             required
           ></textarea>
           <p id="reply-modal-error" class="alert-error" role="alert" hidden></p>
-          <button type="submit" id="reply-submit-btn" class="btn-primary">
-            Send Reply (20 Coins)
-          </button>
+          <button type="submit" class="btn-primary">Send Reply (20 Coins)</button>
         </form>
       </div>
     </div>
 
-    <!-- 4. Admin Custom Keyboard Coin Modal (NO preset chips) -->
+    <!-- Admin Custom Keyboard Coin Modal (No Preset Chips) -->
     <div id="modal-admin-coins" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="admin-coin-title" hidden>
-      <div class="glass-modal">
+      <div class="tg-modal">
         <div class="modal-header-row">
           <h2 id="admin-coin-title" class="modal-title">Adjust User Coins</h2>
-          <button type="button" class="icon-btn modal-close-btn" data-close-modal="modal-admin-coins" aria-label="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" class="icon-btn" data-close-modal="modal-admin-coins" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
             </svg>
           </button>
@@ -1141,15 +1316,21 @@
         <form id="admin-coin-form" class="form-stack" novalidate>
           <div class="coin-mode-toggle" role="group" aria-label="Coin adjustment mode">
             <button type="button" id="admin-mode-add" class="mode-toggle-btn is-active" data-mode="add">
-              ➕ Add
+              <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M12 5v14M5 12h14" stroke-linecap="round" />
+              </svg>
+              <span>Add</span>
             </button>
             <button type="button" id="admin-mode-deduct" class="mode-toggle-btn" data-mode="deduct">
-              ➖ Deduct
+              <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M5 12h14" stroke-linecap="round" />
+              </svg>
+              <span>Deduct</span>
             </button>
           </div>
 
           <div class="field-group">
-            <label for="admin-coin-input" class="field-label">Custom Coin Amount</label>
+            <label for="admin-coin-input" class="field-label">Exact Coin Amount (Keyboard Input)</label>
             <input
               id="admin-coin-input"
               type="number"
@@ -1157,26 +1338,29 @@
               step="1"
               inputmode="numeric"
               class="field-input allow-copy"
-              placeholder="Enter custom coins..."
+              placeholder="Enter exact coin amount..."
               required
             />
           </div>
 
           <p id="admin-coin-error" class="alert-error" role="alert" hidden></p>
           <button type="submit" id="admin-coin-confirm-btn" class="btn-primary">
-            Confirm ✅
+            <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path d="M20 6L9 17l-5-5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Confirm</span>
           </button>
         </form>
       </div>
     </div>
 
-    <!-- 5. Admin User Info Modal -->
+    <!-- Admin User Info Modal -->
     <div id="modal-admin-info" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="admin-info-title" hidden>
-      <div class="glass-modal">
+      <div class="tg-modal">
         <div class="modal-header-row">
           <h2 id="admin-info-title" class="modal-title">User Details</h2>
-          <button type="button" class="icon-btn modal-close-btn" data-close-modal="modal-admin-info" aria-label="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" class="icon-btn" data-close-modal="modal-admin-info" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
             </svg>
           </button>
@@ -1185,26 +1369,26 @@
       </div>
     </div>
 
-    <!-- 6. Contact & Artheid Studio Modal -->
+    <!-- Contact & Artheid Studio Modal -->
     <div id="modal-studio" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="studio-modal-title" hidden>
-      <div class="glass-modal">
+      <div class="tg-modal">
         <div class="modal-header-row">
           <h2 id="studio-modal-title" class="modal-title">Artheid Studio &amp; Support</h2>
-          <button type="button" class="icon-btn modal-close-btn" data-close-modal="modal-studio" aria-label="Close">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" class="icon-btn" data-close-modal="modal-studio" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
             </svg>
           </button>
         </div>
 
         <p class="modal-desc">
-          Mesgly is engineered and maintained by Artheid Studio. Reach out for support, business inquiries, or updates.
+          Mesgly is crafted and maintained by Artheid Studio. Reach out for support, inquiries, or updates.
         </p>
 
         <div class="profile-meta-list">
           <div class="meta-row">
             <span>Studio Email</span>
-            <code id="studio-email-code" class="allow-copy mono-code">artheidstudio@gmail.com</code>
+            <code class="allow-copy mono-code">artheidstudio@gmail.com</code>
           </div>
           <div class="meta-row">
             <span>Official Bot</span>
@@ -1253,9 +1437,8 @@
       </div>
     </div>
 
-    <!-- Global Toast Notification -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./js/nav.js"></script>
   </body>
 </html>

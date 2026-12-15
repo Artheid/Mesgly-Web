@@ -1,54 +1,50 @@
 # Mesgly-Web
 
-The official production headless web client for **Mesgly** (`https://mesgly.artheid.workers.dev`), built by **Artheid Studio** and powered by **The Brain** backend engine (`https://mesgly-api.artheid.workers.dev`) and [@MesglyBot](https://t.me/MesglyBot).
+The official production Telegram Web-style headless client for **Mesgly** (`https://mesgly.artheid.workers.dev`), built by **Artheid Studio** with [@MesglyBot](https://t.me/MesglyBot) integration.
 
-## Architecture Overview
-
-Mesgly-Web is a zero-dependency static client (`index.html`, `style.css`, `app.js`) engineered with strict mobile-native hardware locks (zero horizontal overflow, viewport zoom lock, global `user-select: none` with `.allow-copy` exceptions) and responsive desktop/tablet sidebar navigation.
-
-### Core Modules & Workflows
-
-1. **Anonymous Confession Receiver (`?u={UID}` / `?user={UID}`)**:
-   - Fetches recipient profile and rotating prompts via `GET /api/form?u={u}`.
-   - Supports dice prompt shuffling (`🎲`), 500-char composer, optional nickname, 1-tap connection/gender tags, and `POST /api/send`.
-2. **Onboarding & Session Caching (`mesgly_web_session`)**:
-   - First-time visitors receive an animated Welcome Modal with platform rules, privacy terms, and a **10 free coins** starter gift.
-   - Returning users bypass onboarding directly into their cached dashboard.
-3. **1-to-1 Telegram Binding & Ownership Transfer**:
-   - 6-digit OTP verification via `@MesglyBot` locks a Telegram account 1-to-1 to a web session (`https://mesgly.artheid.workers.dev/?u={TELEGRAM_UID}`).
-   - Unlinking or transferring ownership requires a dedicated security confirmation OTP delivered via `@MesglyBot`.
-4. **Coin Transfer System (Telegram Exclusive + 10% Burn Tax)**:
-   - Restricted to Telegram-connected accounts with 6-digit OTP confirmation and an automatic 10% coin burn tax.
-5. **10-Tier Coin & VIP Store**:
-   - 5 Coin Packs (25 BDT to 500 BDT) and 5 VIP Passes (3-Day to 90-Day Semester Pass) with copyable bKash/Nagad numbers and TrxID order submission.
-6. **Master Admin Center (`ADMIN_ID` Gated)**:
-   - Icon-only SVG action toolbar (`🪙`, `🚫`, `👑`, `🔍`) with long-press micro-tooltips, custom keyboard coin modal, unlimited live-searchable user grid, iOS maintenance/ads switches, and 1-click order approvals.
-7. **Interactive Modules**:
-   - Home Dashboard (Crush Radar + Daily Spin `0–500`), People Messages (Clue Unlocker + 20-coin Paid Reply), `@MesglyBot` Web Chatbot, Dual Leaderboards, Profile & Telegram Connect, and Artheid Studio Contact Portal.
-
-## Repository Files
+## Modular Repository Structure
 
 ```text
-.
-├── index.html   # Semantic HTML5 shell, locked viewport, OG tags, 8 module views & modals
-├── style.css    # Dark glassmorphism UI, purple-cyan accents, hardware & scroll locks
-├── app.js       # Session state, Brain API client, OTP/coin modals, long-press handlers
-├── LICENSE      # MIT License (Copyright 2026 Artheid Studio)
-└── README.md    # Architecture & Cloudflare Pages deployment guide
+Mesgly-Web/
+├── index.html          # Semantic HTML5 layout, Telegram-style fixed top header, sliding drawer & views
+├── css/
+│   ├── main.css        # Telegram dark palette (#0f0f12, #1e1e24), buttery vertical scrolling, button hierarchy
+│   ├── nav.css         # Telegram-style fixed header bar, sliding drawer menu, profile header & active pills
+│   ├── cards.css       # Dark metric cards (#1e1e1e), NGL-style send card, radar, lucky spin, modals
+│   └── chat.css        # Telegram-style live chat bubbles, timestamps, and inline keyboard buttons
+├── js/
+│   ├── config.js       # Internal API endpoint constant, session store, catalogs, shared helpers
+│   ├── nav.js          # Drawer toggle, top-bar handlers, 10-view router, OTP & profile binding
+│   ├── home.js         # Dashboard metrics, secret link copy, crush match radar, 0-500 weighted lucky spin
+│   ├── messages.js     # People messages, gender/device/city clue unlocks, 20-coin anonymous reply
+│   ├── chat.js         # Interactive @MesglyBot Telegram Web live chat engine
+│   ├── shop.js         # 10-tier Coin & VIP store, bKash/Nagad copy handlers, TrxID submission modal
+│   ├── transfer.js     # Telegram-exclusive coin transfer with 6-digit OTP and 10% coin burn tax
+│   └── admin.js        # Master Admin user grid, custom keyboard coin modal, long-press SVG tooltips, switches
+├── LICENSE             # Standard MIT License (Copyright (c) 2026 Artheid Studio)
+└── README.md           # Architecture & Cloudflare Pages deployment guide
 ```
+
+## Key Architecture & Features
+
+- **Telegram Web Navigation & Natural Scrolling**: Fixed top header bar with vector hamburger trigger, Mesgly brand + `online` indicator, sliding profile drawer with pure 20x20 vector SVGs, zero floating buttons, and natural vertical scrolling (`overflow-y: auto; -webkit-overflow-scrolling: touch`) with zero horizontal overflow.
+- **Anonymous Confession Sender (`/?u=TARGET_ID`)**: Fetches recipient profile, shuffles prompts with interactive Dice button, 0/500 character counter, 1-tap Relation & Gender tags, and sends payloads automatically tagged as `websent`.
+- **1-to-1 Telegram Sync & OTP Lock**: Links web and `@MesglyBot` sessions via 6-digit OTP and protects ownership transfers with a security confirmation OTP.
+- **10-Tier Store & Coin Transfer**: 5 Coin Packs (`25–500 BDT`) + 5 VIP Passes (`3-Day` to `90-Day`), bKash/Nagad TrxID checkout modal, and Telegram-gated coin transfers with a 10% coin burn tax.
+- **Master Admin Center**: Gated strictly when authenticated UID matches admin authorization, featuring live-searchable unlimited user grid, icon-only SVG toolbars, custom keyboard coin modal (no preset chips), iOS-style switches, and 1-click order approvals.
 
 ## Cloudflare Pages / Workers Deployment
 
 1. Connect the `Mesgly-Web` repository to **Cloudflare Pages** (or deploy static assets via Wrangler).
-2. Leave **Build command** empty (pure static HTML/CSS/JS) or use `npm run build` with output directory `dist` if bundling via Vite.
-3. Set **Build output directory** to `/` (static) and bind the production domain `https://mesgly.artheid.workers.dev`.
+2. Leave **Build command** empty (native ES modules + CSS) or run `npm run build` with output directory `dist`.
+3. Map the production domain to `https://mesgly.artheid.workers.dev`.
 
 ## Official Links & Support
 
 - **App Home**: [support.artheid.workers.dev/pages/app-home?app=mesgly](https://support.artheid.workers.dev/pages/app-home?app=mesgly)
 - **Support Portal**: [support.artheid.workers.dev](https://support.artheid.workers.dev/)
 - **Telegram Bot**: [@MesglyBot](https://t.me/MesglyBot)
-- **Studio Contact**: `artheidstudio@gmail.com`
+- **Studio Email**: `artheidstudio@gmail.com`
 
 ## License
 
