@@ -38,6 +38,10 @@ export async function apiRequest(path, options = {}) {
     ...(options.headers || {}),
   };
 
+  if (appState.authToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${appState.authToken}`;
+  }
+
   if (options.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
@@ -79,23 +83,40 @@ export async function apiRequest(path, options = {}) {
   return data || {};
 }
 
-export function registerWebSession(webUid) {
+export function registerWebSession() {
   return apiRequest('/api/web/register', {
     method: 'POST',
-    body: JSON.stringify({ web_uid: webUid }),
+    body: JSON.stringify({}),
   });
 }
 
-export function fetchLiveProfile(uid) {
-  return apiRequest(`/api/profile?uid=${encodeURIComponent(uid)}`, {
-    method: 'GET',
-  });
+export async function fetchLiveProfile(uid) {
+  const paths = [
+    `/api/web/profile?u=${encodeURIComponent(uid)}`,
+    `/api/profile?uid=${encodeURIComponent(uid)}`,
+    `/api/web/form?u=${encodeURIComponent(uid)}`,
+  ];
+  for (let i = 0; i < paths.length; i += 1) {
+    try {
+      return await apiRequest(paths[i], { method: 'GET' });
+    } catch (err) {
+      if (i === paths.length - 1) throw err;
+    }
+  }
+  return {};
 }
 
-export function fetchRecipientForm(target) {
-  return apiRequest(`/api/form?u=${encodeURIComponent(target)}`, {
-    method: 'GET',
-  });
+export async function fetchRecipientForm(target) {
+  try {
+    return await apiRequest(`/api/web/form?u=${encodeURIComponent(target)}`, {
+      method: 'GET',
+    });
+  } catch (err) {
+    if (err.isNotFound) throw err;
+    return apiRequest(`/api/form?u=${encodeURIComponent(target)}`, {
+      method: 'GET',
+    });
+  }
 }
 
 export function sendAnonymousConfession(payload) {
@@ -105,41 +126,54 @@ export function sendAnonymousConfession(payload) {
   });
 }
 
-export function fetchLiveMessages(uid) {
-  return apiRequest(`/api/messages?uid=${encodeURIComponent(uid)}`, {
-    method: 'GET',
-  });
+export async function fetchLiveMessages(uid) {
+  try {
+    return await apiRequest(`/api/web/inbox?u=${encodeURIComponent(uid)}`, {
+      method: 'GET',
+    });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest(`/api/messages?uid=${encodeURIComponent(uid)}`, {
+      method: 'GET',
+    });
+  }
 }
 
-export function unlockMessageClue(uid, messageId) {
-  return apiRequest('/api/messages/unlock', {
-    method: 'POST',
-    body: JSON.stringify({ uid, message_id: messageId }),
+export async function unlockMessageClue(uid, messageId) {
+  const body = JSON.stringify({
+    user_id: uid,
+    uid,
+    auth_token: appState.authToken || undefined,
+    msg_id: messageId,
+    message_id: messageId,
   });
+  try {
+    return await apiRequest('/api/web/unlock', { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/messages/unlock', { method: 'POST', body });
+  }
 }
 
-export function sendMessageReply(uid, messageId, replyText) {
-  return apiRequest('/api/messages/reply', {
-    method: 'POST',
-    body: JSON.stringify({ uid, message_id: messageId, reply: replyText }),
+export async function sendMessageReply(uid, messageId, replyText) {
+  const body = JSON.stringify({
+    user_id: uid,
+    uid,
+    auth_token: appState.authToken || undefined,
+    msg_id: messageId,
+    message_id: messageId,
+    reply: replyText,
   });
+  try {
+    return await apiRequest('/api/web/reply', { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/messages/reply', { method: 'POST', body });
+  }
 }
 
 export async function fetchStoreData(uid) {
-  let storeInfo = null;
-  const infoPaths = ['/api/web/store-info', '/api/web/config', '/api/store/packages'];
-
-  for (const path of infoPaths) {
-    try {
-      const res = await apiRequest(path, { method: 'GET' });
-      storeInfo = res;
-      break;
-    } catch (err) {
-      if (path === infoPaths[infoPaths.length - 1] && !err.isNotFound) {
-        throw err;
-      }
-    }
-  }
+  const cfg = await apiRequest('/api/web/packages', { method: 'GET' });
 
   let ordersRes = { orders: [] };
   if (uid) {
@@ -152,38 +186,81 @@ export async function fetchStoreData(uid) {
     }
   }
 
-  const cfg = storeInfo || {};
-  const rawNums = cfg.payment_numbers || cfg.numbers || null;
-  const bkash = rawNums?.bkash || cfg.bkash || '';
-  const nagad = rawNums?.nagad || cfg.nagad || '';
+  let packages = [];
+  if (Array.isArray(cfg.packages)) {
+    packages = cfg.packages;
+  } else if (Array.isArray(cfg.items)) {
+    packages = cfg.items;
+  } else {
+    const coinsList = Array.isArray(cfg.coin_packs)
+      ? cfg.coin_packs.map((p) => ({ ...p, type: 'coins' }))
+      : [];
+    const vipList = Array.isArray(cfg.vip_passes)
+      ? cfg.vip_passes.map((p) => ({ ...p, type: 'vip' }))
+      : [];
+    packages = [...coinsList, ...vipList];
+  }
+
+  const rawNums = cfg.payment_numbers || cfg.numbers || cfg.payments || null;
+  const bkash = rawNums?.bkash || cfg.bkash || cfg.bkash_number || cfg.BKASH_NUMBER || '';
+  const nagad = rawNums?.nagad || cfg.nagad || cfg.nagad_number || cfg.NAGAD_NUMBER || '';
 
   return {
-    packages: Array.isArray(cfg.packages) ? cfg.packages : Array.isArray(cfg.items) ? cfg.items : [],
+    packages,
     payment_numbers: bkash || nagad ? { bkash, nagad } : null,
-    orders: Array.isArray(ordersRes.orders) ? ordersRes.orders : Array.isArray(cfg.orders) ? cfg.orders : [],
+    orders: Array.isArray(ordersRes.orders)
+      ? ordersRes.orders
+      : Array.isArray(cfg.orders)
+        ? cfg.orders
+        : [],
   };
 }
 
-export function submitStoreOrder(orderPayload) {
-  return apiRequest('/api/store/order', {
-    method: 'POST',
-    body: JSON.stringify(orderPayload),
+export async function submitStoreOrder(orderPayload) {
+  const body = JSON.stringify({
+    ...orderPayload,
+    user_id: orderPayload.user_id || orderPayload.uid,
+    auth_token: appState.authToken || undefined,
   });
+  try {
+    return await apiRequest('/api/web/order', { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/store/order', { method: 'POST', body });
+  }
 }
 
-export function executeDailySpin(uid) {
-  return apiRequest('/api/spin', {
-    method: 'POST',
-    body: JSON.stringify({ uid }),
+export async function executeDailySpin(uid) {
+  const body = JSON.stringify({
+    user_id: uid,
+    uid,
+    auth_token: appState.authToken || undefined,
   });
+  try {
+    return await apiRequest('/api/web/spin', { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/spin', { method: 'POST', body });
+  }
+}
+
+export async function fetchLeaderboards() {
+  try {
+    return await apiRequest('/api/web/leaderboards', { method: 'GET' });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/leaderboard', { method: 'GET' });
+  }
 }
 
 export function sendChatCommand(uid, message) {
   return apiRequest('/api/chat', {
     method: 'POST',
     body: JSON.stringify({
+      user_id: uid || null,
       uid: uid || null,
       web_uid: appState.webUid,
+      auth_token: appState.authToken || undefined,
       message,
     }),
   });
@@ -229,6 +306,8 @@ export function requestOtpCode(telegramId, webUid) {
       telegram_id_or_username: telegramId,
       telegram_id: telegramId,
       web_uid: webUid,
+      user_id: webUid,
+      auth_token: appState.authToken || undefined,
     }),
   });
 }
@@ -240,6 +319,8 @@ export function verifyOtpCode(code, webUid, identifier = '') {
       identifier,
       code,
       web_uid: webUid,
+      user_id: webUid,
+      auth_token: appState.authToken || undefined,
     }),
   });
 }

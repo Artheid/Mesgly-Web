@@ -9,6 +9,7 @@ import { requestOtpCode, verifyOtpCode } from './api.js';
 import {
   saveSession,
   clearTelegramConnection,
+  ensureWebSessionRegistered,
   syncLiveProfileFromBrain,
 } from './state.js';
 
@@ -55,7 +56,7 @@ export function renderAuthView() {
   const webUidEl = document.getElementById('settings-web-uid');
   const linkCodeEl = document.getElementById('settings-secret-link');
 
-  if (webUidEl) webUidEl.textContent = appState.webUid || s?.web_uid || '—';
+  if (webUidEl) webUidEl.textContent = appState.webUid || s?.user_id || s?.web_uid || '—';
   if (linkCodeEl) linkCodeEl.textContent = getSecretLink() || '—';
 
   if (!connectedCard || !requestCard || !verifyCard) return;
@@ -77,7 +78,7 @@ export function renderAuthView() {
         : `UID ${s.telegram_uid}`;
     }
     if (uidEl) uidEl.textContent = String(s.telegram_uid);
-    if (connWebUidEl) connWebUidEl.textContent = appState.webUid || s.web_uid || '—';
+    if (connWebUidEl) connWebUidEl.textContent = appState.webUid || s.user_id || s.web_uid || '—';
     return;
   }
 
@@ -160,25 +161,41 @@ async function handleVerifyOtpSubmit(e, onMergedCallback) {
 
     const user = res.user || res.profile || res;
     const resolvedUid = String(
-      user.telegram_uid || user.telegram_id || user.uid || user.id || authState.pendingTelegramId
+      user.telegram_id ||
+        user.telegram_uid ||
+        res.telegram_id ||
+        res.user_id ||
+        user.uid ||
+        user.id ||
+        authState.pendingTelegramId
     );
     const isAdmin = Boolean(res.is_admin === true || user.is_admin === true);
+    const resolvedUserId = String(res.user_id || user.user_id || appState.webUid || resolvedUid);
 
     const verifiedSession = {
       ...(appState.session || {}),
-      web_uid: appState.webUid || appState.session?.web_uid,
+      user_id: resolvedUserId,
+      web_uid: appState.webUid || resolvedUserId,
+      auth_token: res.auth_token || appState.authToken || appState.session?.auth_token || '',
       is_connected: true,
       is_admin: isAdmin,
       telegram_uid: resolvedUid,
       username: user.username || '',
       name: user.name || user.first_name || appState.session?.name || 'Telegram User',
-      coins: typeof user.coins === 'number' ? user.coins : appState.session?.coins ?? null,
+      coins:
+        typeof res.coins === 'number'
+          ? res.coins
+          : typeof user.coins === 'number'
+            ? user.coins
+            : appState.session?.coins ?? 0,
       message_count:
-        typeof user.message_count === 'number'
-          ? user.message_count
-          : appState.session?.message_count ?? 0,
+        typeof user.total_received === 'number'
+          ? user.total_received
+          : typeof user.message_count === 'number'
+            ? user.message_count
+            : appState.session?.message_count ?? 0,
       is_vip: typeof user.is_vip === 'boolean' ? user.is_vip : Boolean(appState.session?.is_vip),
-      last_spin_at: Number(user.last_spin_at ?? appState.session?.last_spin_at ?? 0),
+      last_spin_at: Number(user.last_spin ?? user.last_spin_at ?? appState.session?.last_spin_at ?? 0),
     };
 
     saveSession(verifiedSession);
@@ -186,7 +203,7 @@ async function handleVerifyOtpSubmit(e, onMergedCallback) {
     authState.pendingTelegramId = '';
     clearOtpBoxes();
     renderAuthView();
-    showToast('Telegram verified and linked!');
+    showToast(isAdmin ? 'Telegram & Master Admin verified!' : 'Telegram verified and linked!');
 
     if (typeof onMergedCallback === 'function') {
       onMergedCallback();
@@ -265,10 +282,11 @@ export function initAuth({ onAuthenticatedSync } = {}) {
     }
   });
 
-  document.getElementById('auth-logout-btn')?.addEventListener('click', () => {
+  document.getElementById('auth-logout-btn')?.addEventListener('click', async () => {
     clearTelegramConnection();
     authState.phase = 'request';
     authState.pendingTelegramId = '';
+    await ensureWebSessionRegistered();
     notifyStateChange();
     renderAuthView();
     showToast('Telegram unlinked.');

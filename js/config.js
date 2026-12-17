@@ -31,7 +31,10 @@ export const CONFESSION_STARTER_PROMPTS = [
 
 export const appState = {
   webUid: '',
+  authToken: '',
   session: null,
+  isRegistering: false,
+  registrationError: '',
   activeModule: 'home',
   profileData: null,
   profileLoading: false,
@@ -45,6 +48,9 @@ export const appState = {
   storeOrders: [],
   storeLoading: false,
   selectedPackage: null,
+  lbTab: 'messages',
+  leaderboardData: { messages: [], rich: [] },
+  leaderboardLoading: false,
   spinLoading: false,
   spinAngle: 0,
   adminCoinTarget: null,
@@ -85,13 +91,14 @@ export function navigateTo(moduleId, subOption) {
 
 export function getEffectiveUid() {
   const s = appState.session;
+  if (s?.user_id) return String(s.user_id);
   if (s?.is_connected && s?.telegram_uid) return String(s.telegram_uid);
   if (s?.web_uid) return String(s.web_uid);
   return appState.webUid || '';
 }
 
 export function getSecretLink() {
-  const id = appState.session?.web_uid || appState.webUid || '';
+  const id = appState.session?.user_id || appState.session?.web_uid || appState.webUid || '';
   return id ? `${PROD_ORIGIN}/?u=${encodeURIComponent(id)}` : '';
 }
 

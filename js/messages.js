@@ -283,6 +283,12 @@ export async function syncMessagesFromBrain() {
     const res = await fetchLiveMessages(uid);
     appState.messages = Array.isArray(res.messages) ? res.messages : [];
     appState.messagesLoading = false;
+    if (appState.session) {
+      const count = typeof res.count === 'number' ? res.count : appState.messages.length;
+      if (count !== appState.session.message_count) {
+        saveSession({ ...appState.session, message_count: count });
+      }
+    }
     renderMessages();
   } catch (err) {
     appState.messagesLoading = false;

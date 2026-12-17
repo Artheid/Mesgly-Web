@@ -11,10 +11,10 @@ import { fetchStoreData, submitStoreOrder } from './api.js';
 
 function isVipPackage(pkg) {
   if (!pkg) return false;
-  const type = String(pkg.type || '').toLowerCase();
+  const type = String(pkg.type || pkg.category || '').toLowerCase();
   if (type === 'vip') return true;
-  if (type === 'coins') return false;
-  return Boolean(pkg.days) || String(pkg.name || '').toLowerCase().includes('vip');
+  if (type === 'coins' || type === 'coin') return false;
+  return Boolean(pkg.days || pkg.duration_days) || String(pkg.name || pkg.title || '').toLowerCase().includes('vip');
 }
 
 function getFilteredPackages() {
@@ -50,15 +50,16 @@ function updateCheckoutSummary() {
     if (modalPackEl) modalPackEl.textContent = '';
     return;
   }
-  const priceLabel = pkg.price_bdt ?? 0;
-  const text = `Selected: ${pkg.name} (${priceLabel} BDT) — Send Money and enter TrxID.`;
+  const priceLabel = pkg.price_bdt ?? pkg.price ?? 0;
+  const title = pkg.name || pkg.title || 'Package';
+  const text = `Selected: ${title} (${priceLabel} BDT) — Send Money and enter TrxID.`;
   if (summaryEl) summaryEl.textContent = text;
   if (modalPackEl) modalPackEl.textContent = text;
 }
 
 function renderStoreSkeleton(container) {
   container.innerHTML = '';
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < 4; i += 1) {
     const card = document.createElement('div');
     card.className = 'console-card skeleton-pack';
     card.innerHTML =
@@ -90,7 +91,7 @@ function renderPaymentNumbers(errorMsg = '') {
   if (entries.length === 0) {
     const p = document.createElement('p');
     p.className = 'panel-subtitle';
-    p.textContent = 'No active payment numbers returned by server.';
+    p.textContent = 'No active bKash or Nagad payment numbers returned by the server.';
     container.appendChild(p);
     return;
   }
@@ -222,8 +223,13 @@ export function renderShop(errorMsg = '') {
       appState.storeTab === 'vip' ? 'No VIP passes available' : 'No coin packs available';
     const desc = document.createElement('p');
     desc.className = 'state-desc';
-    desc.textContent = 'No live packages returned from server right now.';
-    card.append(title, desc);
+    desc.textContent = 'Packages could not be loaded from the store endpoint yet.';
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'btn-tonal btn-sm';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', loadShopData);
+    card.append(title, desc, retryBtn);
     grid.appendChild(card);
   } else {
     packages.forEach((pkg) => {
@@ -234,14 +240,14 @@ export function renderShop(errorMsg = '') {
       const info = document.createElement('div');
       const title = document.createElement('h3');
       title.className = 'pack-title';
-      title.textContent = pkg.name || 'Package';
+      title.textContent = pkg.name || pkg.title || 'Package';
 
       const reward = document.createElement('p');
       reward.className = 'pack-reward tabular-nums';
       reward.textContent = pkg.coins
         ? `${Number(pkg.coins).toLocaleString()} Coins`
-        : pkg.days
-          ? `${pkg.days} Days VIP`
+        : pkg.days || pkg.duration_days
+          ? `${pkg.days || pkg.duration_days} Days VIP`
           : '';
 
       const desc = document.createElement('p');
@@ -255,7 +261,7 @@ export function renderShop(errorMsg = '') {
 
       const price = document.createElement('span');
       price.className = 'pack-price tabular-nums';
-      price.textContent = `${pkg.price_bdt ?? 0} BDT`;
+      price.textContent = `${pkg.price_bdt ?? pkg.price ?? 0} BDT`;
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -306,8 +312,10 @@ export async function loadShopData() {
     renderShop();
   } catch (err) {
     appState.storeLoading = false;
-    const msg = err.message || 'Could not load store data.';
-    showToast(msg, true);
+    const msg = err.isNotFound
+      ? 'Store endpoint (/api/web/packages) is not active on the backend server yet.'
+      : err.message || 'Could not load store data.';
+    if (!err.isNotFound) showToast(msg, true);
     renderShop(msg);
   }
 }
@@ -353,13 +361,14 @@ async function handleOrderSubmit(e) {
 
   try {
     const res = await submitStoreOrder({
+      user_id: getEffectiveUid(),
       uid: getEffectiveUid(),
       web_uid: appState.webUid,
       package_id: pkg.id,
-      package_name: pkg.name,
+      package_name: pkg.name || pkg.title,
       coins: pkg.coins || 0,
-      days: pkg.days || 0,
-      price_bdt: pkg.price_bdt || 0,
+      days: pkg.days || pkg.duration_days || 0,
+      price_bdt: pkg.price_bdt ?? pkg.price ?? 0,
       method,
       sender_phone: senderPhone,
       trx_id: trxId,

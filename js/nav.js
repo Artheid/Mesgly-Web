@@ -9,9 +9,13 @@ import {
   closeModal,
   showToast,
 } from './config.js';
-import { fetchRecipientForm, sendAnonymousConfession } from './api.js';
-import { loadStoredSession, syncLiveProfileFromBrain } from './state.js';
-import { initHome, renderHome } from './home.js';
+import {
+  fetchRecipientForm,
+  sendAnonymousConfession,
+  fetchLeaderboards,
+} from './api.js';
+import { ensureWebSessionRegistered, syncLiveProfileFromBrain } from './state.js';
+import { initHome, renderHome, renderSpin } from './home.js';
 import { initMessages, syncMessagesFromBrain, renderMessages } from './messages.js';
 import { initChat, focusChatInput, closeCommandSheet } from './chat.js';
 import { initShop, loadShopData } from './shop.js';
@@ -20,24 +24,32 @@ import { initAdmin, loadAdminCenter } from './admin.js';
 
 const MODULE_META = {
   home: {
-    title: 'Home',
+    title: 'Home Dashboard',
     subtitle: 'Your 8-digit secret link, live stats & daily spin',
   },
   messages: {
-    title: 'Messages',
+    title: 'Secret Messages',
     subtitle: 'Anonymous confessions, clue unlocker & replies',
   },
   chat: {
-    title: 'Live Chatbot',
+    title: 'Mesgly Chatbot',
     subtitle: '@MesglyBot',
   },
   shop: {
-    title: 'Store',
+    title: 'Coins & VIP Store',
     subtitle: 'Coin Packs, VIP Passes & bKash / Nagad checkout',
   },
+  spin: {
+    title: '0–500 Lucky Spin',
+    subtitle: 'Daily reward wheel (0–500 Coins)',
+  },
+  leaderboard: {
+    title: 'Leaderboards',
+    subtitle: 'Most Messages & Rich List rankings',
+  },
   auth: {
-    title: 'Settings',
-    subtitle: 'Web ID, Telegram OTP verification & legal docs',
+    title: 'Settings & Recovery',
+    subtitle: 'Web ID, Telegram OTP linking & legal docs',
   },
   admin: {
     title: 'Master Admin Panel',
@@ -81,11 +93,11 @@ function toggleDrawer() {
 
 function renderShellState() {
   const s = appState.session;
-  const webId = appState.webUid || s?.web_uid || '—';
+  const webId = appState.webUid || s?.user_id || s?.web_uid || '—';
   const displayName = s?.is_connected && s?.name ? s.name : `Web #${webId}`;
   const subId = s?.is_connected && s?.telegram_uid ? `TG UID: ${s.telegram_uid}` : `Web ID: ${webId}`;
   const initial = s?.is_connected ? getInitial(displayName) : 'M';
-  const coinsVal = typeof s?.coins === 'number' ? String(s.coins) : '0';
+  const coinsVal = typeof s?.coins === 'number' ? String(s.coins) : appState.isRegistering ? '—' : '0';
 
   const headerCoins = document.getElementById('header-coins-value');
   const drawerCoins = document.getElementById('drawer-coins-value');
@@ -108,7 +120,111 @@ function renderShellState() {
   if (adminGroup) adminGroup.hidden = !isAdmin;
 
   renderHome();
+  renderSpin();
   renderAuthView();
+}
+
+function renderLeaderboardView(errorMsg = '') {
+  const container = document.getElementById('leaderboard-list');
+  if (!container) return;
+
+  if (appState.leaderboardLoading) {
+    container.innerHTML =
+      '<div class="skeleton-pack"><div class="skeleton-bar w-75 shimmer"></div><div class="skeleton-bar w-45 shimmer"></div><div class="skeleton-bar w-75 shimmer"></div></div>';
+    return;
+  }
+
+  container.innerHTML = '';
+
+  if (errorMsg) {
+    const wrap = document.createElement('div');
+    wrap.className = 'empty-state';
+    const p = document.createElement('p');
+    p.className = 'state-desc';
+    p.textContent = errorMsg;
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'btn-tonal btn-sm';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', loadLeaderboardsData);
+    wrap.append(p, retryBtn);
+    container.appendChild(wrap);
+    return;
+  }
+
+  const tab = appState.lbTab === 'rich' ? 'rich' : 'messages';
+  const rows = Array.isArray(appState.leaderboardData[tab]) ? appState.leaderboardData[tab] : [];
+
+  if (rows.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'panel-subtitle';
+    p.textContent = 'No live ranking entries available right now.';
+    container.appendChild(p);
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'tg-table';
+
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  ['#', 'Player', tab === 'rich' ? 'Coins' : 'Messages'].forEach((col, i) => {
+    const th = document.createElement('th');
+    th.textContent = col;
+    if (i === 2) th.className = 'num-col';
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+
+  const tbody = document.createElement('tbody');
+  rows.forEach((entry, idx) => {
+    const tr = document.createElement('tr');
+    const tdRank = document.createElement('td');
+    tdRank.className = 'mono-code';
+    tdRank.textContent = `#${entry.rank || idx + 1}`;
+
+    const tdName = document.createElement('td');
+    const uidTail = String(entry.user_id || entry.uid || '').slice(-4);
+    tdName.textContent = entry.name || entry.username || `User ${uidTail}`;
+
+    const tdVal = document.createElement('td');
+    tdVal.className = 'num-col';
+    tdVal.textContent = String(
+      tab === 'rich'
+        ? entry.coins ?? 0
+        : entry.total_received ?? entry.message_count ?? entry.messages ?? 0
+    );
+
+    tr.append(tdRank, tdName, tdVal);
+    tbody.appendChild(tr);
+  });
+
+  table.append(thead, tbody);
+  container.appendChild(table);
+}
+
+async function loadLeaderboardsData() {
+  appState.leaderboardLoading = true;
+  renderLeaderboardView();
+
+  try {
+    const res = await fetchLeaderboards();
+    appState.leaderboardData = {
+      messages: Array.isArray(res.most_messages || res.messages)
+        ? res.most_messages || res.messages
+        : [],
+      rich: Array.isArray(res.rich_list || res.rich || res.coins)
+        ? res.rich_list || res.rich || res.coins
+        : [],
+    };
+    appState.leaderboardLoading = false;
+    renderLeaderboardView();
+  } catch (err) {
+    appState.leaderboardLoading = false;
+    const msg = err.message || 'Could not load leaderboards.';
+    showToast(msg, true);
+    renderLeaderboardView(msg);
+  }
 }
 
 export function switchModule(moduleId) {
@@ -141,6 +257,8 @@ export function switchModule(moduleId) {
   if (target === 'home') renderHome();
   if (target === 'messages') syncMessagesFromBrain();
   if (target === 'shop') loadShopData();
+  if (target === 'spin') renderSpin();
+  if (target === 'leaderboard') loadLeaderboardsData();
   if (target === 'auth') renderAuthView();
   if (target === 'admin') loadAdminCenter();
   if (target === 'chat') focusChatInput();
@@ -167,8 +285,27 @@ function bindModalClosers() {
 }
 
 /* ============================================================
-   MODE 1: CLEAN ANONYMOUS CONFESSION SEND CARD (/?u=TARGET_ID)
+   MODE 1: SEND PAGE RESOLVER (/?u=TARGET_ID)
    ============================================================ */
+function renderDynamicTagChips(containerId, items, groupName) {
+  const wrap = document.getElementById(containerId);
+  if (!wrap || !Array.isArray(items) || items.length === 0) return;
+  wrap.innerHTML = '';
+  items.forEach((item) => {
+    const val = typeof item === 'string' ? item : item.value;
+    const label = typeof item === 'string' ? item : item.label || item.value;
+    if (!val) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tag-chip';
+    btn.setAttribute('data-group', groupName);
+    btn.setAttribute('data-value', val);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = label;
+    wrap.appendChild(btn);
+  });
+}
+
 async function initConfessionMode(targetUser) {
   const confApp = document.getElementById('confession-app');
   const dashApp = document.getElementById('dashboard-app');
@@ -198,6 +335,31 @@ async function initConfessionMode(targetUser) {
     }
   }
 
+  function bindTagChipHandlers() {
+    document.querySelectorAll('.tag-chip[data-group]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const group = chip.getAttribute('data-group');
+        const val = chip.getAttribute('data-value') || '';
+        const already = chip.classList.contains('is-selected');
+
+        document.querySelectorAll(`.tag-chip[data-group="${group}"]`).forEach((c) => {
+          c.classList.remove('is-selected');
+          c.setAttribute('aria-pressed', 'false');
+        });
+
+        if (!already) {
+          chip.classList.add('is-selected');
+          chip.setAttribute('aria-pressed', 'true');
+          if (group === 'relation') selectedRelation = val;
+          if (group === 'gender') selectedGender = val;
+        } else {
+          if (group === 'relation') selectedRelation = '';
+          if (group === 'gender') selectedGender = '';
+        }
+      });
+    });
+  }
+
   async function loadRecipient() {
     if (loadingEl) loadingEl.hidden = false;
     if (errorEl) errorEl.hidden = true;
@@ -207,9 +369,11 @@ async function initConfessionMode(targetUser) {
     try {
       const data = await fetchRecipientForm(targetUser);
       const user = data.user || data.recipient || data;
-      resolvedRecipientUid = String(user.uid || user.telegram_uid || user.web_uid || targetUser);
+      resolvedRecipientUid = String(
+        data.target_id || user.user_id || user.uid || user.telegram_uid || targetUser
+      );
 
-      const displayName = user.name || user.first_name || targetUser;
+      const displayName = data.name || user.name || user.first_name || targetUser;
       const nameEl = document.getElementById('conf-recipient-name');
       const initialEl = document.getElementById('conf-initial');
       const handleEl = document.getElementById('conf-recipient-handle');
@@ -226,6 +390,14 @@ async function initConfessionMode(targetUser) {
         promptsList = [...CONFESSION_STARTER_PROMPTS];
       }
 
+      if (data.tags?.relations) {
+        renderDynamicTagChips('conf-relation-chips', data.tags.relations, 'relation');
+      }
+      if (data.tags?.genders) {
+        renderDynamicTagChips('conf-gender-chips', data.tags.genders, 'gender');
+      }
+      bindTagChipHandlers();
+
       promptIdx = Math.floor(Math.random() * promptsList.length);
       activePrompt = promptsList[promptIdx] || '';
       showActivePrompt();
@@ -237,9 +409,12 @@ async function initConfessionMode(targetUser) {
       if (formWrap) formWrap.hidden = false;
     } catch (err) {
       if (loadingEl) loadingEl.hidden = true;
-      if (errorText) errorText.textContent = err.message || 'Recipient could not be loaded.';
+      if (errorText) {
+        errorText.textContent = err.isNotFound
+          ? 'User does not exist or their link is inactive.'
+          : err.message || 'Recipient could not be loaded.';
+      }
       if (errorEl) errorEl.hidden = false;
-      showToast(err.message || 'Could not load recipient.', true);
     }
   }
 
@@ -260,28 +435,7 @@ async function initConfessionMode(targetUser) {
     if (charProgress) charProgress.style.width = `${Math.min(100, (len / 500) * 100)}%`;
   });
 
-  document.querySelectorAll('.tag-chip[data-group]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const group = chip.getAttribute('data-group');
-      const val = chip.getAttribute('data-value') || '';
-      const already = chip.classList.contains('is-selected');
-
-      document.querySelectorAll(`.tag-chip[data-group="${group}"]`).forEach((c) => {
-        c.classList.remove('is-selected');
-        c.setAttribute('aria-pressed', 'false');
-      });
-
-      if (!already) {
-        chip.classList.add('is-selected');
-        chip.setAttribute('aria-pressed', 'true');
-        if (group === 'relation') selectedRelation = val;
-        if (group === 'gender') selectedGender = val;
-      } else {
-        if (group === 'relation') selectedRelation = '';
-        if (group === 'gender') selectedGender = '';
-      }
-    });
-  });
+  bindTagChipHandlers();
 
   document.getElementById('conf-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -373,6 +527,16 @@ async function initDashboardMode() {
     card.addEventListener('click', () => switchModule(card.getAttribute('data-jump-module')));
   });
 
+  document.querySelectorAll('[data-lb-tab]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      appState.lbTab = tab.getAttribute('data-lb-tab') === 'rich' ? 'rich' : 'messages';
+      document.querySelectorAll('[data-lb-tab]').forEach((el) => {
+        el.classList.toggle('is-active', el === tab);
+      });
+      renderLeaderboardView();
+    });
+  });
+
   document.getElementById('header-coins-btn')?.addEventListener('click', () => switchModule('shop'));
   document.getElementById('drawer-recharge-btn')?.addEventListener('click', () => switchModule('shop'));
   document.getElementById('header-avatar-btn')?.addEventListener('click', () => switchModule('auth'));
@@ -381,14 +545,15 @@ async function initDashboardMode() {
     openModal('modal-studio');
   });
 
-  loadStoredSession();
-  initHome();
+  initHome({ onRetryRegistration: syncFullWorkspace });
   initMessages();
   initChat();
   initShop();
   initAuth({ onAuthenticatedSync: syncFullWorkspace });
   initAdmin();
 
+  renderShellState();
+  await ensureWebSessionRegistered();
   renderShellState();
 
   if (getEffectiveUid()) {
