@@ -1,0 +1,329 @@
+{
+  "entities": {
+    "TestConnection": {
+      "title": "TestConnection",
+      "description": "Startup Firestore connectivity probe document",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Connectivity status flag"
+        }
+      }
+    },
+    "User": {
+      "title": "User",
+      "description": "Mesgly user record indexed by 8-digit numeric Web ID or Telegram UID",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "8-digit numeric Web ID or linked user identifier"
+        },
+        "auth_token": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "description": "Secret session token assigned during web registration"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name"
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional Telegram username"
+        },
+        "telegram_id": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Verified numeric Telegram UID when linked"
+        },
+        "coins": {
+          "type": "number",
+          "description": "Current coin balance"
+        },
+        "total_received": {
+          "type": "number",
+          "description": "Total anonymous confessions received"
+        },
+        "is_vip": {
+          "type": "boolean",
+          "description": "Whether VIP pass is active"
+        },
+        "vip_tier": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "VIP tier name"
+        },
+        "is_connected": {
+          "type": "boolean",
+          "description": "True when verified via 2-step Telegram OTP"
+        },
+        "is_admin": {
+          "type": "boolean",
+          "description": "Server-assigned admin privilege flag"
+        },
+        "banned": {
+          "type": "boolean",
+          "description": "Moderation ban status"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["web", "telegram"],
+          "description": "Registration origin platform"
+        },
+        "last_spin": {
+          "type": "number",
+          "description": "Unix timestamp in ms of the last Lucky Spin"
+        },
+        "created_at": {
+          "type": "number",
+          "description": "Creation timestamp in ms"
+        }
+      },
+      "required": ["user_id", "coins", "total_received", "platform", "created_at"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Anonymous confession sent via secret link",
+      "type": "object",
+      "properties": {
+        "target_id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Recipient user_id"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Confession message body"
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional starter prompt"
+        },
+        "nickname": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional sender nickname"
+        },
+        "tag_gender": {
+          "type": "string",
+          "enum": ["boy", "girl"],
+          "description": "Sender gender clue tag"
+        },
+        "tag_relation": {
+          "type": "string",
+          "enum": ["crush", "friend", "classmate", "admirer"],
+          "description": "Sender relationship clue tag"
+        },
+        "reply": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Recipient reply text"
+        },
+        "is_unlocked": {
+          "type": "boolean",
+          "description": "Whether sender clues have been unlocked"
+        },
+        "created_at": {
+          "type": "number",
+          "description": "Creation timestamp in ms"
+        }
+      },
+      "required": ["target_id", "message", "created_at"]
+    },
+    "StorePackage": {
+      "title": "StorePackage",
+      "description": "Public Coin Pack or VIP Pass catalog entry",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique package identifier"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Package display title"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["coins", "vip"],
+          "description": "Package category"
+        },
+        "coins": {
+          "type": "number",
+          "description": "Coins granted (0 for VIP passes)"
+        },
+        "days": {
+          "type": "number",
+          "description": "VIP duration in days (0 for coin packs)"
+        },
+        "price_bdt": {
+          "type": "number",
+          "description": "Price in BDT"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Package benefits summary"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether package is visible in store"
+        },
+        "sort_order": {
+          "type": "number",
+          "description": "Display ordering index"
+        }
+      },
+      "required": ["id", "name", "type", "price_bdt", "active"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Active bKash and Nagad personal numbers for checkout",
+      "type": "object",
+      "properties": {
+        "bkash": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Active bKash Personal number"
+        },
+        "nagad": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Active Nagad Personal number"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["updated_at"]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Manual bKash/Nagad TrxID top-up order submitted by a user",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Buyer user_id"
+        },
+        "package_id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Purchased package ID"
+        },
+        "package_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Snapshot of package title"
+        },
+        "price_bdt": {
+          "type": "number",
+          "description": "Order total in BDT"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["bKash", "Nagad"],
+          "description": "Payment provider"
+        },
+        "sender_phone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "description": "Sender mobile number (PII)"
+        },
+        "trx_id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40,
+          "description": "Transaction reference ID"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Verification status"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["user_id", "package_id", "package_name", "price_bdt", "method", "sender_phone", "trx_id", "status", "created_at"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Allowlisted Firebase admin UID lookup document",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Assigned role"
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/TestConnection" },
+      "description": "Read-only startup connection probe at /test/connection"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles, coin balances, and tokens managed by backend/admin"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Anonymous confession documents"
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/StorePackage" },
+      "description": "Public Coin Packs and VIP Passes catalog"
+    },
+    "/store_config/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Active store payment numbers (docId = payment)"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/StoreOrder" },
+      "description": "Manual bKash/Nagad recharge orders containing sender PII"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role verification documents"
+    }
+  }
+}

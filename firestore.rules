@@ -1,0 +1,210 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ============================================================
+    // Primitive Helpers
+    // ============================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'artheidstudio@gmail.com'
+        )
+      );
+    }
+
+    // ============================================================
+    // Validation Blueprints
+    // ============================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['user_id', 'coins', 'total_received', 'platform', 'created_at']) &&
+        data.keys().hasOnly([
+          'user_id', 'auth_token', 'name', 'username', 'telegram_id',
+          'coins', 'total_received', 'is_vip', 'vip_tier',
+          'is_connected', 'is_admin', 'banned', 'platform', 'last_spin', 'created_at'
+        ]) &&
+        data.user_id is string && data.user_id.size() >= 4 && data.user_id.size() <= 32 && data.user_id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.coins is number && data.coins >= 0 &&
+        data.total_received is number && data.total_received >= 0 &&
+        data.platform in ['web', 'telegram'] &&
+        data.created_at is number &&
+        (!('auth_token' in data) || (data.auth_token is string && data.auth_token.size() >= 16 && data.auth_token.size() <= 128)) &&
+        (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 80)) &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 64)) &&
+        (!('telegram_id' in data) || (data.telegram_id is string && data.telegram_id.size() <= 32)) &&
+        (!('is_vip' in data) || data.is_vip is bool) &&
+        (!('vip_tier' in data) || (data.vip_tier is string && data.vip_tier.size() <= 32)) &&
+        (!('is_connected' in data) || data.is_connected is bool) &&
+        (!('is_admin' in data) || data.is_admin is bool) &&
+        (!('banned' in data) || data.banned is bool) &&
+        (!('last_spin' in data) || data.last_spin is number);
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['target_id', 'message', 'created_at']) &&
+        data.keys().hasOnly([
+          'target_id', 'message', 'prompt', 'nickname',
+          'tag_gender', 'tag_relation', 'reply', 'is_unlocked', 'created_at'
+        ]) &&
+        data.target_id is string && data.target_id.size() >= 4 && data.target_id.size() <= 32 && data.target_id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.created_at is number &&
+        (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 200)) &&
+        (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 60)) &&
+        (!('tag_gender' in data) || data.tag_gender in ['boy', 'girl']) &&
+        (!('tag_relation' in data) || data.tag_relation in ['crush', 'friend', 'classmate', 'admirer']) &&
+        (!('reply' in data) || (data.reply is string && data.reply.size() <= 500)) &&
+        (!('is_unlocked' in data) || data.is_unlocked is bool);
+    }
+
+    function isValidPackage(data) {
+      return data.keys().hasAll(['id', 'name', 'type', 'price_bdt', 'active']) &&
+        data.keys().hasOnly(['id', 'name', 'type', 'coins', 'days', 'price_bdt', 'description', 'active', 'sort_order']) &&
+        data.id is string && data.id.size() >= 2 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.type in ['coins', 'vip'] &&
+        data.price_bdt is number && data.price_bdt >= 0 &&
+        data.active is bool &&
+        (!('coins' in data) || (data.coins is number && data.coins >= 0)) &&
+        (!('days' in data) || (data.days is number && data.days >= 0)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        (!('sort_order' in data) || data.sort_order is number);
+    }
+
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll(['updated_at']) &&
+        data.keys().hasOnly(['bkash', 'nagad', 'updated_at']) &&
+        data.updated_at is timestamp &&
+        (!('bkash' in data) || (data.bkash is string && data.bkash.size() <= 32)) &&
+        (!('nagad' in data) || (data.nagad is string && data.nagad.size() <= 32));
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'user_id', 'package_id', 'package_name', 'price_bdt',
+          'method', 'sender_phone', 'trx_id', 'status', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'user_id', 'package_id', 'package_name', 'price_bdt',
+          'method', 'sender_phone', 'trx_id', 'status', 'created_at', 'updated_at'
+        ]) &&
+        data.user_id is string && data.user_id.size() >= 4 && data.user_id.size() <= 32 && data.user_id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.package_id is string && data.package_id.size() >= 2 && data.package_id.size() <= 64 && data.package_id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.package_name is string && data.package_name.size() >= 2 && data.package_name.size() <= 80 &&
+        data.price_bdt is number && data.price_bdt >= 0 &&
+        data.method in ['bKash', 'Nagad'] &&
+        data.sender_phone is string && data.sender_phone.size() >= 6 && data.sender_phone.size() <= 24 &&
+        data.trx_id is string && data.trx_id.size() >= 4 && data.trx_id.size() <= 40 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.created_at is timestamp &&
+        (!('updated_at' in data) || data.updated_at is timestamp);
+    }
+
+    // ============================================================
+    // Collection Rules
+    // ============================================================
+
+    // Startup Connectivity Check
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+
+    // Users (PII & auth_token protected; managed by mesgly-api & verified admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidUser(incoming()) && isAdmin() && incoming().user_id == userId;
+      allow update: if isValidId(userId) && isValidUser(incoming()) && isAdmin() &&
+        incoming().user_id == existing().user_id &&
+        incoming().created_at == existing().created_at &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'username', 'coins', 'total_received',
+          'is_vip', 'vip_tier', 'is_connected', 'banned', 'last_spin'
+        ]);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Messages (Private inbox & clues; managed by mesgly-api & verified admin)
+    match /messages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId) && isValidMessage(incoming()) && isAdmin();
+      allow update: if isValidId(messageId) && isValidMessage(incoming()) && isAdmin() &&
+        incoming().target_id == existing().target_id &&
+        incoming().created_at == existing().created_at &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reply', 'is_unlocked']);
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // Store Packages (Public active catalog; writes restricted to verified admin)
+    match /packages/{packageId} {
+      allow get: if isValidId(packageId);
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isValidId(packageId) && isValidPackage(incoming()) && isAdmin() && incoming().id == packageId;
+      allow update: if isValidId(packageId) && isValidPackage(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'type', 'coins', 'days', 'price_bdt', 'description', 'active', 'sort_order'
+        ]);
+      allow delete: if isValidId(packageId) && isAdmin();
+    }
+
+    // Store Payment Config (Public payment doc only; writes restricted to verified admin)
+    match /store_config/{configId} {
+      allow get: if isValidId(configId) && (configId == 'payment' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(configId) && isValidStoreConfig(incoming()) && isAdmin() &&
+        incoming().updated_at == request.time;
+      allow update: if isValidId(configId) && isValidStoreConfig(incoming()) && isAdmin() &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['bkash', 'nagad', 'updated_at']);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // Store Orders (PII protected; terminal state locked once approved/rejected)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) && isValidOrder(incoming()) && isAdmin() &&
+        incoming().status == 'pending' &&
+        incoming().created_at == request.time;
+      allow update: if isValidId(orderId) && isValidOrder(incoming()) && isAdmin() &&
+        existing().status == 'pending' &&
+        incoming().user_id == existing().user_id &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updated_at']);
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // Admin Allowlist
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

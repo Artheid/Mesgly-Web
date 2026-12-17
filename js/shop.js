@@ -223,7 +223,7 @@ export function renderShop(errorMsg = '') {
       appState.storeTab === 'vip' ? 'No VIP passes available' : 'No coin packs available';
     const desc = document.createElement('p');
     desc.className = 'state-desc';
-    desc.textContent = 'Packages could not be loaded from the store endpoint yet.';
+    desc.textContent = 'No active packages are published in the store catalog yet.';
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn-tonal btn-sm';

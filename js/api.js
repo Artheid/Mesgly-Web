@@ -1,4 +1,5 @@
 import { API_BASE, appState } from './config.js';
+import { fetchStoreCatalogFromFirestore } from './firebase.js';
 
 async function executeFetch(url, options, headers) {
   const response = await fetch(url, {
@@ -173,7 +174,16 @@ export async function sendMessageReply(uid, messageId, replyText) {
 }
 
 export async function fetchStoreData(uid) {
-  const cfg = await apiRequest('/api/web/packages', { method: 'GET' });
+  let cfg = {};
+  let usedFirestoreFallback = false;
+
+  try {
+    cfg = await apiRequest('/api/web/packages', { method: 'GET' });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    usedFirestoreFallback = true;
+    cfg = await fetchStoreCatalogFromFirestore();
+  }
 
   let ordersRes = { orders: [] };
   if (uid) {
@@ -213,6 +223,7 @@ export async function fetchStoreData(uid) {
       : Array.isArray(cfg.orders)
         ? cfg.orders
         : [],
+    source: usedFirestoreFallback ? 'firestore' : 'api',
   };
 }
 

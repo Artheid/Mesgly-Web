@@ -21,6 +21,7 @@ import { initChat, focusChatInput, closeCommandSheet } from './chat.js';
 import { initShop, loadShopData } from './shop.js';
 import { initAuth, renderAuthView } from './auth.js';
 import { initAdmin, loadAdminCenter } from './admin.js';
+import { initFirestoreClient } from './firebase.js';
 
 const MODULE_META = {
   home: {
@@ -563,6 +564,7 @@ async function initDashboardMode() {
 
 async function bootstrap() {
   bindModalClosers();
+  initFirestoreClient().catch(() => {});
   const params = new URLSearchParams(window.location.search);
   const targetUser = (params.get('u') || '').trim();
   if (targetUser) {

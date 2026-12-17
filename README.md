@@ -19,17 +19,21 @@ Mesgly-Web/
 │   ├── cards.css       # Dashboard cards, 6-box OTP grid, store, admin & modals
 │   └── chat.css        # Edge-to-edge Telegram Web chat canvas, bubbles & [/] command sheet
 ├── js/
-│   ├── config.js       # Silent internal API constant, constants & shared state
-│   ├── api.js          # Live CORS-safe fetch engine (zero mock data)
-│   ├── state.js        # 8-digit numeric Web ID session & localStorage cache
-│   ├── nav.js          # View router, drawer toggle & confession sender (?u=)
-│   ├── home.js         # Live dashboard stats, 1-click secret link copy & Lucky Spin
-│   ├── messages.js     # Anonymous inbox, sender clue unlocker & paid replies
-│   ├── chat.js         # Pure Telegram Web bot chat & [/] command bottom sheet
-│   ├── shop.js         # Live Coin/VIP packages, live payment numbers & TrxID orders
-│   ├── auth.js         # 2-step Telegram OTP handshake & admin unlock
-│   └── admin.js        # Gated Master Admin Panel (users, custom coin modal, toggles, orders)
-├── LICENSE             # MIT License (Copyright (c) 2026 Artheid Studio)
+│   ├── config.js               # Silent internal API constant, constants & shared state
+│   ├── firebase.js             # Firestore SDK initialization, testConnection & catalog fallback
+│   ├── api.js                  # Live CORS-safe fetch engine with Firestore store fallback
+│   ├── state.js                # 8-digit numeric Web ID session & localStorage cache
+│   ├── nav.js                  # View router, drawer toggle & confession sender (?u=)
+│   ├── home.js                 # Live dashboard stats, 1-click secret link copy & Lucky Spin
+│   ├── messages.js             # Anonymous inbox, sender clue unlocker & paid replies
+│   ├── chat.js                 # Pure Telegram Web bot chat & [/] command bottom sheet
+│   ├── shop.js                 # Live Coin/VIP packages, live payment numbers & TrxID orders
+│   ├── auth.js                 # 2-step Telegram OTP handshake & admin unlock
+│   └── admin.js                # Gated Master Admin Panel (users, custom coin modal, toggles, orders)
+├── firebase-applet-config.json # Provisioned Firebase project & Firestore database config
+├── firebase-blueprint.json     # Firestore entities and collection schema blueprint
+├── firestore.rules             # Hardened Firestore security rules
+├── LICENSE                     # MIT License (Copyright (c) 2026 Artheid Studio)
 └── README.md
 ```
 
