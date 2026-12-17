@@ -1,30 +1,31 @@
 :root {
-  /* Telegram Web Dark Palette */
-  --tg-bg: #0f0f12;
-  --tg-drawer: #17171c;
-  --tg-surface: #1e1e24;
-  --tg-card: #1e1e1e;
-  --tg-elevated: #26262e;
+  /* Native Telegram Web Dark Palette */
+  --tg-bg: #0e1621;
+  --tg-drawer: #17212b;
+  --tg-surface: #17212b;
+  --tg-card: #17212b;
+  --tg-elevated: #232e3c;
   --tg-hover: rgba(255, 255, 255, 0.06);
 
   --tg-border: rgba(255, 255, 255, 0.08);
   --tg-border-strong: rgba(255, 255, 255, 0.14);
 
-  --tg-text: #f4f4f6;
-  --tg-text-secondary: #a8acb8;
-  --tg-text-muted: #7b8190;
+  --tg-text: #f5f5f5;
+  --tg-text-secondary: #adb8c4;
+  --tg-text-muted: #768493;
 
-  /* Telegram Blue & Semantic Accents */
   --tg-blue: #3390ec;
   --tg-blue-hover: #449bf0;
-  --tg-blue-sky: #2aabee;
-  --tg-blue-tint: rgba(51, 144, 236, 0.15);
-  --tg-blue-text: #85c2ff;
+  --tg-blue-sky: #6ab3f3;
+  --tg-blue-tint: rgba(51, 144, 236, 0.16);
+  --tg-blue-text: #8bc4f9;
+
+  --tg-bubble-in: #182533;
+  --tg-bubble-out: #2b5278;
 
   --tg-amber: #fbbf24;
   --tg-amber-tint: rgba(251, 191, 36, 0.14);
   --tg-green: #4ade80;
-  --tg-green-tint: rgba(74, 222, 128, 0.14);
   --tg-red: #f87171;
   --tg-red-tint: rgba(248, 113, 113, 0.15);
   --tg-pink: #f472b6;
@@ -54,6 +55,10 @@ body {
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   background-color: var(--tg-bg);
   color: var(--tg-text);
   font-family: "Plus Jakarta Sans", "Noto Sans Bengali", -apple-system, BlinkMacSystemFont,
@@ -68,7 +73,9 @@ body {
   outline-offset: 2px;
 }
 
-.allow-copy {
+.allow-copy,
+input,
+textarea {
   user-select: text;
   -webkit-user-select: text;
 }
@@ -126,6 +133,22 @@ a {
   display: inline-block;
 }
 
+.btn-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  border-radius: 9999px;
+  animation: tgSpin 650ms linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes tgSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ============================================================
    APP SHELL & WORKSPACE
    ============================================================ */
@@ -142,6 +165,7 @@ a {
   flex: 1;
   min-width: 0;
   width: 100%;
+  min-height: calc(100dvh - var(--header-height));
   display: flex;
   flex-direction: column;
 }
@@ -149,9 +173,9 @@ a {
 .workspace-main {
   flex: 1;
   width: 100%;
-  max-width: 1180px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 20px 16px 36px;
+  padding: 18px 16px 24px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -161,7 +185,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  animation: tgFadeIn 160ms var(--ease-tg) both;
+  animation: tgFadeIn 150ms var(--ease-tg) both;
 }
 
 @keyframes tgFadeIn {
@@ -176,7 +200,7 @@ a {
 }
 
 /* ============================================================
-   TELEGRAM WEB BUTTON HIERARCHY
+   BUTTON HIERARCHY
    ============================================================ */
 .btn-primary,
 .btn-secondary,
@@ -231,7 +255,7 @@ a {
 }
 
 .btn-tonal:hover:not(:disabled) {
-  background: rgba(51, 144, 236, 0.24);
+  background: rgba(51, 144, 236, 0.25);
 }
 
 .btn-secondary {
@@ -303,7 +327,7 @@ a {
 }
 
 /* ============================================================
-   INPUTS, SEGMENTED TABS & ALERTS
+   INPUTS, TABS & ALERTS
    ============================================================ */
 .field-group {
   display: flex;
@@ -318,12 +342,6 @@ a {
   color: var(--tg-text-secondary);
 }
 
-.input-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
 .field-input {
   width: 100%;
   min-height: 46px;
@@ -336,10 +354,6 @@ a {
   transition: border-color 140ms var(--ease-tg);
 }
 
-.field-input.has-clear {
-  padding-right: 42px;
-}
-
 .field-input:focus {
   outline: none;
   border-color: var(--tg-blue);
@@ -347,26 +361,6 @@ a {
 
 .field-input::placeholder {
   color: var(--tg-text-muted);
-}
-
-.input-clear-btn {
-  position: absolute;
-  right: 6px;
-  width: 34px;
-  height: 34px;
-  border-radius: 9999px;
-  border: none;
-  background: transparent;
-  color: var(--tg-text-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.input-clear-btn:hover {
-  background: var(--tg-hover);
-  color: var(--tg-text);
 }
 
 .form-stack {
@@ -398,13 +392,6 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .segmented-tabs {
@@ -445,18 +432,25 @@ a {
 }
 
 /* ============================================================
-   FOOTER & TOASTS
+   COMPACT BOTTOM FOOTER & TOASTS
    ============================================================ */
 .site-footer {
   width: 100%;
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 18px 16px 28px;
+  margin-top: auto;
+  padding: 10px 16px 12px;
   border-top: 1px solid var(--tg-border);
+  background: rgba(14, 22, 33, 0.85);
+}
+
+.footer-inner {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 4px;
   text-align: center;
 }
 
@@ -465,20 +459,26 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  font-size: 0.8125rem;
-  color: var(--tg-text-muted);
+  gap: 4px 14px;
+  font-size: 0.75rem;
+  line-height: 1.4;
 }
 
 .footer-links a,
 .footer-link-btn {
   color: var(--tg-text-secondary);
   text-decoration: none;
-  background: none;
+  background: transparent;
   border: none;
-  padding: 4px;
-  font-size: 0.8125rem;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
   cursor: pointer;
+  transition: color 140ms var(--ease-tg);
 }
 
 .footer-links a:hover,
@@ -488,7 +488,8 @@ a {
 
 .footer-copy {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
   color: var(--tg-text-muted);
 }
 
@@ -510,7 +511,7 @@ a {
   width: 100%;
   padding: 12px 16px;
   border-radius: 12px;
-  background: #272730;
+  background: var(--tg-elevated);
   border: 1px solid var(--tg-border-strong);
   color: var(--tg-text);
   font-size: 0.875rem;
@@ -519,16 +520,26 @@ a {
   pointer-events: auto;
 }
 
+.toast-item.is-error {
+  background: #2f1b22;
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
 @media (min-width: 768px) {
   .workspace-main {
-    padding: 24px 24px 40px;
+    padding: 22px 24px 28px;
   }
 
   .site-footer {
-    padding: 18px 24px 28px;
+    padding: 11px 24px;
+  }
+
+  .footer-inner {
     flex-direction: row;
     justify-content: space-between;
     text-align: left;
+    gap: 16px;
   }
 }
 

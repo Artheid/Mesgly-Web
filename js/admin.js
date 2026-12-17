@@ -1,275 +1,207 @@
 import {
   appState,
-  apiRequest,
-  saveSession,
-  notifyStateChange,
   getEffectiveUid,
+  getInitial,
+  formatDateTime,
   openModal,
   closeModal,
   showToast,
 } from './config.js';
+import {
+  fetchAdminOverview,
+  resolveAdminOrder,
+  adjustAdminUserCoins,
+  toggleAdminUserBan,
+  toggleAdminUserVip,
+  updateAdminSettings,
+} from './api.js';
 
-function createSvgActionIcon(type) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
+function isAdminAuthorized() {
+  return Boolean(appState.session?.is_connected && appState.session?.is_admin === true);
+}
+
+function createSvgIcon(pathD) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-
-  if (type === 'coins') {
-    const c = document.createElementNS(ns, 'circle');
-    c.setAttribute('cx', '12');
-    c.setAttribute('cy', '12');
-    c.setAttribute('r', '9');
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', 'M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 1.5 5 3.5a2.5 2.5 0 0 1-5 0M12 6.5v11');
-    svg.append(c, p);
-  } else if (type === 'ban') {
-    const c = document.createElementNS(ns, 'circle');
-    c.setAttribute('cx', '12');
-    c.setAttribute('cy', '12');
-    c.setAttribute('r', '9');
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', 'M5.6 5.6l12.8 12.8');
-    svg.append(c, p);
-  } else if (type === 'vip') {
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', 'M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z');
-    svg.appendChild(p);
-  } else {
-    const c = document.createElementNS(ns, 'circle');
-    c.setAttribute('cx', '11');
-    c.setAttribute('cy', '11');
-    c.setAttribute('r', '7');
-    const p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', 'M21 21l-4.35-4.35');
-    svg.append(c, p);
-  }
-
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('svg-icon-sm');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', pathD);
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(path);
   return svg;
 }
 
-function attachLongPressTooltip(button, onClickAction) {
-  let holdTimer = null;
-  let tooltipShown = false;
-
-  const showTip = () => {
-    tooltipShown = true;
-    button.classList.add('show-tooltip');
-  };
-
-  const hideTip = () => {
-    if (holdTimer) {
-      window.clearTimeout(holdTimer);
-      holdTimer = null;
-    }
-    button.classList.remove('show-tooltip');
-  };
-
-  button.addEventListener('pointerdown', () => {
-    tooltipShown = false;
-    holdTimer = window.setTimeout(showTip, 320);
-  });
-
-  button.addEventListener('pointerup', () => {
-    window.setTimeout(hideTip, tooltipShown ? 900 : 0);
-  });
-
-  button.addEventListener('pointerleave', hideTip);
-  button.addEventListener('pointercancel', hideTip);
-
-  button.addEventListener('click', (e) => {
-    if (tooltipShown) {
-      e.preventDefault();
-      tooltipShown = false;
-      return;
-    }
-    onClickAction();
-  });
-}
-
-export async function loadAdminCenter() {
-  if (!appState.session?.is_admin) return;
-
-  try {
-    const res = await apiRequest('/api/admin/overview', { method: 'GET' });
-    if (typeof res.maintenance === 'boolean') appState.adminState.maintenance = res.maintenance;
-    if (typeof res.ads === 'boolean') appState.adminState.ads = res.ads;
-    if (Array.isArray(res.users)) appState.adminState.users = res.users;
-    if (Array.isArray(res.orders)) appState.adminState.orders = res.orders;
-  } catch {
-    // Retain current admin state if offline
-  }
-
-  document.getElementById('switch-maintenance').checked = appState.adminState.maintenance;
-  document.getElementById('switch-ads').checked = appState.adminState.ads;
-  document.getElementById('maintenance-banner-text').hidden = !appState.adminState.maintenance;
-
-  renderAdminOrders();
-  renderAdminUsers();
-}
-
 function renderAdminOrders() {
-  const list = document.getElementById('admin-orders-list');
-  if (!list) return;
-  list.innerHTML = '';
+  const container = document.getElementById('admin-orders-list');
+  if (!container) return;
+  container.innerHTML = '';
 
-  const pending = appState.adminState.orders.filter(
-    (o) => !o.status || o.status === 'Pending' || o.status === 'Pending Approval'
-  );
-
-  if (pending.length === 0) {
+  const orders = Array.isArray(appState.adminState.orders) ? appState.adminState.orders : [];
+  if (orders.length === 0) {
     const p = document.createElement('p');
     p.className = 'panel-subtitle';
-    p.textContent = 'No pending payment orders in queue.';
-    list.appendChild(p);
+    p.textContent = 'No pending store orders.';
+    container.appendChild(p);
     return;
   }
 
-  pending.forEach((order) => {
+  orders.forEach((order) => {
     const row = document.createElement('div');
     row.className = 'admin-order-row';
 
-    const info = document.createElement('div');
+    const meta = document.createElement('div');
+    meta.className = 'admin-order-meta';
+
     const title = document.createElement('strong');
-    title.textContent = `${order.packName} · ${order.priceBdt} BDT`;
+    title.textContent = `${order.package_name || order.package_id || 'Package'} · ${order.method || 'bKash/Nagad'}`;
+
     const sub = document.createElement('span');
-    sub.className = 'panel-subtitle';
-    sub.textContent = `UID: ${order.uid} · TrxID: `;
-    const code = document.createElement('code');
-    code.className = 'allow-copy mono-code';
-    code.textContent = order.trxId;
-    sub.appendChild(code);
-    info.append(title, document.createElement('br'), sub);
+    sub.className = 'mono-code allow-copy';
+    sub.textContent = `UID: ${order.uid || '—'} · TrxID: ${order.trx_id || '—'} · ${order.status || 'pending'}`;
 
-    const actions = document.createElement('div');
-    actions.className = 'admin-order-actions';
+    meta.append(title, sub);
+    row.appendChild(meta);
 
-    const approveBtn = document.createElement('button');
-    approveBtn.type = 'button';
-    approveBtn.className = 'btn-tonal btn-sm';
-    approveBtn.textContent = 'Approve';
-    approveBtn.addEventListener('click', () => resolveOrder(order.id, 'Approved'));
+    if (String(order.status || 'pending').toLowerCase() === 'pending') {
+      const btns = document.createElement('div');
+      btns.className = 'admin-order-actions';
 
-    const rejectBtn = document.createElement('button');
-    rejectBtn.type = 'button';
-    rejectBtn.className = 'btn-danger btn-sm';
-    rejectBtn.textContent = 'Reject';
-    rejectBtn.addEventListener('click', () => resolveOrder(order.id, 'Rejected'));
+      const approveBtn = document.createElement('button');
+      approveBtn.type = 'button';
+      approveBtn.className = 'btn-tonal btn-sm';
+      approveBtn.textContent = 'Approve';
+      approveBtn.addEventListener('click', () => handleOrderDecision(order.id, 'approve', approveBtn));
 
-    actions.append(approveBtn, rejectBtn);
-    row.append(info, actions);
-    list.appendChild(row);
+      const rejectBtn = document.createElement('button');
+      rejectBtn.type = 'button';
+      rejectBtn.className = 'btn-danger btn-sm';
+      rejectBtn.textContent = 'Reject';
+      rejectBtn.addEventListener('click', () => handleOrderDecision(order.id, 'reject', rejectBtn));
+
+      btns.append(approveBtn, rejectBtn);
+      row.appendChild(btns);
+    }
+
+    container.appendChild(row);
   });
 }
 
-async function resolveOrder(orderId, decision) {
+async function handleOrderDecision(orderId, decision, btn) {
+  if (!isAdminAuthorized() || !orderId) return;
+  btn.disabled = true;
   try {
-    await apiRequest('/api/admin/orders/resolve', {
-      method: 'POST',
-      body: JSON.stringify({ orderId, decision }),
-    });
-  } catch {
-    // Optimistic state update
+    await resolveAdminOrder(getEffectiveUid(), orderId, decision);
+    showToast(`Order ${decision === 'approve' ? 'approved' : 'rejected'}.`);
+    await loadAdminCenter();
+  } catch (err) {
+    btn.disabled = false;
+    showToast(err.message || 'Could not resolve order.', true);
   }
-  const order = appState.adminState.orders.find((o) => o.id === orderId);
-  if (order) order.status = decision;
-  renderAdminOrders();
-  showToast(`Order ${decision}.`);
 }
 
 export function renderAdminUsers() {
+  if (!isAdminAuthorized()) return;
+
   const grid = document.getElementById('admin-users-grid');
-  const countEl = document.getElementById('admin-user-count');
-  const searchEl = document.getElementById('admin-user-search');
-  const clearBtn = document.getElementById('admin-search-clear');
-  const rawQuery = searchEl?.value || '';
-  const query = rawQuery.trim().toLowerCase();
-  if (clearBtn) clearBtn.hidden = rawQuery.length === 0;
   if (!grid) return;
 
-  grid.innerHTML = '';
-
-  const users = appState.adminState.users.filter((u) => {
-    if (!query) return true;
-    return (
-      String(u.uid || u.id || '').toLowerCase().includes(query) ||
-      String(u.name || '').toLowerCase().includes(query) ||
-      String(u.username || '').toLowerCase().includes(query)
-    );
-  });
-
-  if (countEl) countEl.textContent = `Showing ${users.length} users (unlimited grid)`;
-
-  if (users.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'panel-subtitle';
-    p.textContent = 'No users matched your search filter.';
-    grid.appendChild(p);
+  if (appState.adminLoading) {
+    grid.innerHTML =
+      '<div class="console-card skeleton-pack"><div class="skeleton-bar w-75 shimmer"></div><div class="skeleton-bar w-45 shimmer"></div></div>';
     return;
   }
 
-  users.forEach((user) => {
-    const card = document.createElement('div');
-    card.className = `admin-user-card${user.is_banned ? ' is-banned' : ''}`;
+  const queryText = (document.getElementById('admin-user-search')?.value || '').trim().toLowerCase();
+  const users = Array.isArray(appState.adminState.users) ? appState.adminState.users : [];
+  const filtered = queryText
+    ? users.filter((u) => {
+        const hay = `${u.name || ''} ${u.username || ''} ${u.telegram_uid || ''} ${u.uid || ''} ${u.web_uid || ''}`.toLowerCase();
+        return hay.includes(queryText);
+      })
+    : users;
 
-    const idBox = document.createElement('div');
-    idBox.className = 'admin-user-id';
-    const name = document.createElement('strong');
-    name.textContent = `${user.name || 'User'}${user.is_vip ? ' [VIP]' : ''}`;
-    const sub = document.createElement('span');
-    sub.className = 'allow-copy';
-    sub.textContent = `UID: ${user.uid || user.id}${
-      user.username ? ' · @' + user.username : ''
-    }`;
-    idBox.append(name, sub);
+  grid.innerHTML = '';
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'panel-subtitle';
+    empty.textContent = queryText ? 'No users match your search.' : 'No user records returned.';
+    grid.appendChild(empty);
+    return;
+  }
+
+  filtered.forEach((user) => {
+    const targetUid = String(user.uid || user.telegram_uid || user.web_uid || user.id || '');
+    const card = document.createElement('div');
+    card.className = 'admin-user-card';
+
+    const top = document.createElement('div');
+    top.className = 'admin-user-head';
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar-sm';
+    avatar.textContent = getInitial(user.name || user.username || targetUid);
+
+    const identity = document.createElement('div');
+    identity.className = 'admin-user-meta';
+
+    const nameEl = document.createElement('strong');
+    nameEl.className = 'admin-user-name';
+    nameEl.textContent = user.name || user.username || `User ${targetUid.slice(-4)}`;
+
+    const uidEl = document.createElement('span');
+    uidEl.className = 'mono-code allow-copy';
+    uidEl.textContent = targetUid;
+
+    identity.append(nameEl, uidEl);
+    top.append(avatar, identity);
 
     const stats = document.createElement('div');
-    stats.className = 'admin-user-stats tabular-nums';
-    stats.textContent = `${user.coins || 0} Coins · ${
-      user.is_banned ? 'Banned' : 'Active'
-    }`;
+    stats.className = 'admin-user-stats';
+    stats.textContent = `${typeof user.coins === 'number' ? user.coins : 0} Coins · ${user.is_vip ? 'VIP' : 'Standard'} · ${user.banned ? 'Banned' : 'Active'}`;
 
     const toolbar = document.createElement('div');
     toolbar.className = 'admin-icon-toolbar';
 
-    const specs = [
-      { key: 'coins', tip: 'Coins', handler: () => openAdminCoinModal(user) },
-      {
-        key: 'ban',
-        tip: user.is_banned ? 'Unban' : 'Ban',
-        activeClass: user.is_banned ? 'is-danger-state' : '',
-        handler: () => toggleBan(user),
-      },
-      {
-        key: 'vip',
-        tip: user.is_vip ? 'Revoke VIP' : 'Grant VIP',
-        activeClass: user.is_vip ? 'is-active-state' : '',
-        handler: () => toggleVip(user),
-      },
-      { key: 'info', tip: 'Info', handler: () => openInfoModal(user) },
-    ];
+    const coinsBtn = document.createElement('button');
+    coinsBtn.type = 'button';
+    coinsBtn.className = 'svg-action-btn';
+    coinsBtn.title = 'Adjust Coins';
+    coinsBtn.setAttribute('aria-label', 'Adjust Coins');
+    coinsBtn.appendChild(createSvgIcon('M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 5v10m-3-7h6'));
+    coinsBtn.addEventListener('click', () => openAdminCoinModal(user));
 
-    specs.forEach((spec) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `svg-action-btn ${spec.activeClass || ''}`.trim();
-      btn.setAttribute('aria-label', spec.tip);
-      btn.appendChild(createSvgActionIcon(spec.key));
+    const banBtn = document.createElement('button');
+    banBtn.type = 'button';
+    banBtn.className = `svg-action-btn${user.banned ? ' is-danger' : ''}`;
+    banBtn.title = user.banned ? 'Unban User' : 'Ban User';
+    banBtn.setAttribute('aria-label', user.banned ? 'Unban User' : 'Ban User');
+    banBtn.appendChild(createSvgIcon('M18.36 5.64a9 9 0 1 1-12.73 0M12 2v10'));
+    banBtn.addEventListener('click', () => handleToggleBan(targetUid, !user.banned, banBtn));
 
-      const tip = document.createElement('span');
-      tip.className = 'hold-tooltip';
-      tip.textContent = spec.tip;
-      btn.appendChild(tip);
+    const vipBtn = document.createElement('button');
+    vipBtn.type = 'button';
+    vipBtn.className = `svg-action-btn${user.is_vip ? ' is-vip' : ''}`;
+    vipBtn.title = user.is_vip ? 'Revoke VIP' : 'Grant VIP';
+    vipBtn.setAttribute('aria-label', user.is_vip ? 'Revoke VIP' : 'Grant VIP');
+    vipBtn.appendChild(createSvgIcon('M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z'));
+    vipBtn.addEventListener('click', () => handleToggleVip(targetUid, !user.is_vip, vipBtn));
 
-      attachLongPressTooltip(btn, spec.handler);
-      toolbar.appendChild(btn);
-    });
+    const infoBtn = document.createElement('button');
+    infoBtn.type = 'button';
+    infoBtn.className = 'svg-action-btn';
+    infoBtn.title = 'Inspect User';
+    infoBtn.setAttribute('aria-label', 'Inspect User');
+    infoBtn.appendChild(createSvgIcon('M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'));
+    infoBtn.addEventListener('click', () => openAdminInfoModal(user));
 
-    card.append(idBox, stats, toolbar);
+    toolbar.append(coinsBtn, banBtn, vipBtn, infoBtn);
+    card.append(top, stats, toolbar);
     grid.appendChild(card);
   });
 }
@@ -277,159 +209,188 @@ export function renderAdminUsers() {
 function openAdminCoinModal(user) {
   appState.adminCoinTarget = user;
   appState.adminCoinMode = 'add';
-  document.getElementById('admin-coin-target').textContent = `${
-    user.name || 'User'
-  } (UID: ${user.uid || user.id}) · Current: ${user.coins || 0} Coins`;
-  document.getElementById('admin-coin-input').value = '';
-  document.getElementById('admin-coin-error').hidden = true;
-  document.getElementById('admin-mode-add').classList.add('is-active');
-  document.getElementById('admin-mode-deduct').classList.remove('is-active');
-  openModal('modal-admin-coins');
-}
-
-async function handleAdminCoinConfirm(e) {
-  e.preventDefault();
-  const user = appState.adminCoinTarget;
-  if (!user) return;
+  const targetLabel = document.getElementById('admin-coin-target-label');
+  const amountInput = document.getElementById('admin-coin-amount');
   const errEl = document.getElementById('admin-coin-error');
-  const amount = Math.floor(Number(document.getElementById('admin-coin-input').value) || 0);
-
-  if (amount <= 0) {
-    errEl.textContent = 'Enter a positive integer coin amount.';
-    errEl.hidden = false;
-    return;
+  if (targetLabel) {
+    const uid = user.uid || user.telegram_uid || user.web_uid || '';
+    targetLabel.textContent = `${user.name || 'User'} (${uid}) — Current: ${user.coins ?? 0} Coins`;
   }
-
-  const delta = appState.adminCoinMode === 'add' ? amount : -amount;
-  try {
-    await apiRequest('/api/admin/coins', {
-      method: 'POST',
-      body: JSON.stringify({ uid: user.uid || user.id, delta }),
-    });
-  } catch {
-    // Apply locally if offline
+  if (amountInput) amountInput.value = '';
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.hidden = true;
   }
-
-  user.coins = Math.max(0, (user.coins || 0) + delta);
-  if (String(user.uid || user.id) === String(getEffectiveUid())) {
-    appState.session.coins = user.coins;
-    saveSession();
-    notifyStateChange();
-  }
-  renderAdminUsers();
-  closeModal('modal-admin-coins');
-  showToast(`Adjusted coins (${delta > 0 ? '+' : ''}${delta}).`);
+  document.querySelectorAll('[data-coin-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-coin-mode') === 'add');
+  });
+  openModal('modal-admin-coins');
+  window.setTimeout(() => amountInput?.focus(), 60);
 }
 
-async function toggleBan(user) {
-  const next = !user.is_banned;
-  try {
-    await apiRequest('/api/admin/ban', {
-      method: 'POST',
-      body: JSON.stringify({ uid: user.uid || user.id, banned: next }),
-    });
-  } catch {
-    // Optimistic state update
-  }
-  user.is_banned = next;
-  renderAdminUsers();
-  showToast(next ? 'User banned.' : 'User unbanned.');
-}
-
-async function toggleVip(user) {
-  const next = !user.is_vip;
-  try {
-    await apiRequest('/api/admin/vip', {
-      method: 'POST',
-      body: JSON.stringify({ uid: user.uid || user.id, vip: next }),
-    });
-  } catch {
-    // Optimistic state update
-  }
-  user.is_vip = next;
-  renderAdminUsers();
-  showToast(next ? 'VIP granted.' : 'VIP removed.');
-}
-
-function openInfoModal(user) {
-  const body = document.getElementById('admin-info-body');
-  if (!body) return;
-  body.innerHTML = '';
+function openAdminInfoModal(user) {
+  const listEl = document.getElementById('admin-info-rows');
+  if (!listEl) return;
+  listEl.innerHTML = '';
 
   const rows = [
-    ['Name', user.name || 'N/A'],
-    ['Telegram UID', user.uid || user.id || 'N/A'],
-    ['Username', user.username ? `@${user.username}` : 'None'],
-    ['Coins', `${user.coins || 0} Coins`],
-    ['VIP Status', user.is_vip ? 'VIP Active' : 'Standard'],
-    ['Account State', user.is_banned ? 'Banned' : 'Active'],
+    ['Name', user.name || '—'],
+    ['Username', user.username ? `@${String(user.username).replace(/^@+/, '')}` : '—'],
+    ['UID', user.uid || user.telegram_uid || user.web_uid || '—'],
+    ['Coins', String(user.coins ?? 0)],
+    ['VIP', user.is_vip ? 'Active' : 'Standard'],
+    ['Messages', String(user.message_count ?? 0)],
+    ['Status', user.banned ? 'Banned' : 'Active'],
+    ['Joined', formatDateTime(user.created_at || user.createdAt) || '—'],
   ];
 
-  rows.forEach(([label, val]) => {
-    const r = document.createElement('div');
-    r.className = 'meta-row';
-    const k = document.createElement('span');
-    k.textContent = label;
-    const v = document.createElement('code');
-    v.className = 'allow-copy mono-code';
-    v.textContent = String(val);
-    r.append(k, v);
-    body.appendChild(r);
+  rows.forEach(([k, v]) => {
+    const row = document.createElement('div');
+    row.className = 'meta-row';
+    const label = document.createElement('span');
+    label.textContent = k;
+    const val = document.createElement('code');
+    val.className = 'allow-copy mono-code';
+    val.textContent = v;
+    row.append(label, val);
+    listEl.appendChild(row);
   });
 
   openModal('modal-admin-info');
 }
 
+async function handleToggleBan(uid, nextBanned, btn) {
+  if (!isAdminAuthorized() || !uid) return;
+  btn.disabled = true;
+  try {
+    await toggleAdminUserBan(getEffectiveUid(), uid, nextBanned);
+    showToast(nextBanned ? 'User banned.' : 'User unbanned.');
+    await loadAdminCenter();
+  } catch (err) {
+    btn.disabled = false;
+    showToast(err.message || 'Failed to update ban state.', true);
+  }
+}
+
+async function handleToggleVip(uid, nextVip, btn) {
+  if (!isAdminAuthorized() || !uid) return;
+  btn.disabled = true;
+  try {
+    await toggleAdminUserVip(getEffectiveUid(), uid, nextVip);
+    showToast(nextVip ? 'VIP status granted.' : 'VIP status revoked.');
+    await loadAdminCenter();
+  } catch (err) {
+    btn.disabled = false;
+    showToast(err.message || 'Failed to update VIP status.', true);
+  }
+}
+
+async function handleAdminCoinSubmit(e) {
+  e.preventDefault();
+  if (!isAdminAuthorized() || !appState.adminCoinTarget) return;
+
+  const amountEl = document.getElementById('admin-coin-amount');
+  const errEl = document.getElementById('admin-coin-error');
+  const submitBtn = document.getElementById('admin-coin-submit-btn');
+  const raw = Number(amountEl?.value || 0);
+
+  if (errEl) errEl.hidden = true;
+  if (!Number.isFinite(raw) || raw <= 0) {
+    if (errEl) {
+      errEl.textContent = 'Enter a positive coin amount.';
+      errEl.hidden = false;
+    }
+    return;
+  }
+
+  const delta = appState.adminCoinMode === 'deduct' ? -Math.floor(raw) : Math.floor(raw);
+  const targetUid = String(
+    appState.adminCoinTarget.uid ||
+      appState.adminCoinTarget.telegram_uid ||
+      appState.adminCoinTarget.web_uid ||
+      appState.adminCoinTarget.id
+  );
+
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    await adjustAdminUserCoins(getEffectiveUid(), targetUid, delta);
+    closeModal('modal-admin-coins');
+    showToast(`Adjusted ${delta > 0 ? `+${delta}` : delta} Coins.`);
+    await loadAdminCenter();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || 'Could not adjust coins.';
+      errEl.hidden = false;
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+export async function loadAdminCenter() {
+  if (!isAdminAuthorized()) return;
+
+  appState.adminLoading = true;
+  renderAdminUsers();
+
+  try {
+    const res = await fetchAdminOverview(getEffectiveUid());
+    appState.adminState = {
+      maintenance: Boolean(res.settings?.maintenance),
+      ads: typeof res.settings?.ads === 'boolean' ? res.settings.ads : true,
+      users: Array.isArray(res.users) ? res.users : [],
+      orders: Array.isArray(res.orders) ? res.orders : [],
+    };
+
+    const maintToggle = document.getElementById('admin-toggle-maintenance');
+    const adsToggle = document.getElementById('admin-toggle-ads');
+
+    if (maintToggle) maintToggle.checked = appState.adminState.maintenance;
+    if (adsToggle) adsToggle.checked = appState.adminState.ads;
+
+    appState.adminLoading = false;
+    renderAdminOrders();
+    renderAdminUsers();
+  } catch (err) {
+    appState.adminLoading = false;
+    renderAdminUsers();
+    showToast(err.message || 'Could not load Master Admin Panel.', true);
+  }
+}
+
 export function initAdmin() {
-  document.getElementById('admin-refresh-btn')?.addEventListener('click', loadAdminCenter);
   document.getElementById('admin-user-search')?.addEventListener('input', renderAdminUsers);
-  document.getElementById('admin-search-clear')?.addEventListener('click', () => {
-    const input = document.getElementById('admin-user-search');
-    if (input) {
-      input.value = '';
-      renderAdminUsers();
-      input.focus();
-    }
-  });
 
-  document.getElementById('switch-maintenance')?.addEventListener('change', async (e) => {
-    appState.adminState.maintenance = e.target.checked;
-    document.getElementById('maintenance-banner-text').hidden = !e.target.checked;
+  document.getElementById('admin-toggle-maintenance')?.addEventListener('change', async (e) => {
+    if (!isAdminAuthorized()) return;
     try {
-      await apiRequest('/api/admin/settings', {
-        method: 'POST',
-        body: JSON.stringify({ maintenance: e.target.checked }),
-      });
-    } catch {
-      // Keep local switch state
+      await updateAdminSettings(getEffectiveUid(), { maintenance: Boolean(e.target.checked) });
+      showToast(`Maintenance mode ${e.target.checked ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      showToast(err.message || 'Could not update maintenance setting.', true);
     }
-    showToast(`Maintenance Mode ${e.target.checked ? 'ON' : 'OFF'}`);
   });
 
-  document.getElementById('switch-ads')?.addEventListener('change', async (e) => {
-    appState.adminState.ads = e.target.checked;
+  document.getElementById('admin-toggle-ads')?.addEventListener('change', async (e) => {
+    if (!isAdminAuthorized()) return;
     try {
-      await apiRequest('/api/admin/settings', {
-        method: 'POST',
-        body: JSON.stringify({ ads: e.target.checked }),
-      });
-    } catch {
-      // Keep local switch state
+      await updateAdminSettings(getEffectiveUid(), { ads: Boolean(e.target.checked) });
+      showToast(`Ads ${e.target.checked ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+      e.target.checked = !e.target.checked;
+      showToast(err.message || 'Could not update ads setting.', true);
     }
-    showToast(`Sponsor Ads ${e.target.checked ? 'ON' : 'OFF'}`);
   });
 
-  document.getElementById('admin-mode-add')?.addEventListener('click', () => {
-    appState.adminCoinMode = 'add';
-    document.getElementById('admin-mode-add').classList.add('is-active');
-    document.getElementById('admin-mode-deduct').classList.remove('is-active');
+  document.querySelectorAll('[data-coin-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.adminCoinMode = btn.getAttribute('data-coin-mode') || 'add';
+      document.querySelectorAll('[data-coin-mode]').forEach((el) => {
+        el.classList.toggle('is-active', el === btn);
+      });
+    });
   });
 
-  document.getElementById('admin-mode-deduct')?.addEventListener('click', () => {
-    appState.adminCoinMode = 'deduct';
-    document.getElementById('admin-mode-deduct').classList.add('is-active');
-    document.getElementById('admin-mode-add').classList.remove('is-active');
-  });
-
-  document.getElementById('admin-coin-form')?.addEventListener('submit', handleAdminCoinConfirm);
+  document.getElementById('admin-coin-form')?.addEventListener('submit', handleAdminCoinSubmit);
 }

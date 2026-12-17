@@ -1,21 +1,33 @@
 import {
   appState,
-  apiRequest,
-  checkBrainWebhook,
-  sendWebhookEvent,
+  BOT_COMMANDS,
+  BOT_URL,
+  SUPPORT_URL,
   getEffectiveUid,
   getSecretLink,
+  formatChatTimestamp,
   navigateTo,
   copyText,
+  showToast,
 } from './config.js';
+import {
+  sendChatCommand,
+  sendWebhookEvent,
+  fetchLiveProfile,
+  executeDailySpin,
+} from './api.js';
+import { saveSession, syncLiveProfileFromBrain } from './state.js';
 
 let initialized = false;
+let isSending = false;
 
-function formatChatTime() {
-  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function scrollChatToBottom() {
+  const feed = document.getElementById('chat-feed');
+  if (!feed) return;
+  feed.scrollTop = feed.scrollHeight;
 }
 
-function appendMessage(sender, text, inlineButtons = []) {
+function appendChatMessage(sender, text, inlineRows = []) {
   const feed = document.getElementById('chat-feed');
   if (!feed) return;
 
@@ -24,229 +36,378 @@ function appendMessage(sender, text, inlineButtons = []) {
 
   const bubble = document.createElement('div');
   bubble.className = 'chat-bubble';
-  const textNode = document.createTextNode(text);
-  const timeEl = document.createElement('span');
-  timeEl.className = 'chat-time';
-  timeEl.textContent = formatChatTime();
-  bubble.append(textNode, timeEl);
+
+  const bodySpan = document.createElement('span');
+  bodySpan.className = 'chat-text allow-copy';
+  bodySpan.textContent = text;
+
+  const timeSpan = document.createElement('span');
+  timeSpan.className = 'chat-time';
+  timeSpan.textContent = formatChatTimestamp();
+
+  bubble.append(bodySpan, timeSpan);
   group.appendChild(bubble);
 
-  if (sender === 'bot' && inlineButtons.length > 0) {
+  if (sender === 'bot' && Array.isArray(inlineRows) && inlineRows.length > 0) {
     const kb = document.createElement('div');
     kb.className = 'chat-inline-keyboard';
 
-    inlineButtons.forEach((btnSpec) => {
-      if (btnSpec.href) {
-        const a = document.createElement('a');
-        a.className = 'chat-inline-btn';
-        a.href = btnSpec.href;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = btnSpec.label;
-        kb.appendChild(a);
-      } else {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'chat-inline-btn';
-        b.textContent = btnSpec.label;
-        b.addEventListener('click', btnSpec.onClick);
-        kb.appendChild(b);
-      }
+    inlineRows.forEach((row) => {
+      const buttons = Array.isArray(row) ? row : [row];
+      const rowEl = document.createElement('div');
+      rowEl.className = 'chat-inline-row';
+
+      buttons.forEach((btnSpec) => {
+        if (btnSpec.href || btnSpec.url) {
+          const a = document.createElement('a');
+          a.className = 'chat-inline-btn';
+          a.href = btnSpec.href || btnSpec.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = btnSpec.label || btnSpec.text || 'Open';
+          rowEl.appendChild(a);
+        } else {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'chat-inline-btn';
+          b.textContent = btnSpec.label || btnSpec.text || 'Action';
+          b.addEventListener('click', () => {
+            if (typeof btnSpec.onClick === 'function') {
+              btnSpec.onClick();
+            } else if (btnSpec.command) {
+              dispatchChatInput(btnSpec.command);
+            }
+          });
+          rowEl.appendChild(b);
+        }
+      });
+
+      kb.appendChild(rowEl);
     });
 
     group.appendChild(kb);
   }
 
   feed.appendChild(group);
-  feed.scrollTop = feed.scrollHeight;
+  scrollChatToBottom();
 }
 
-async function respondToInput(rawInput) {
-  const cmd = rawInput.trim().toLowerCase();
-  const s = appState.session;
+function appendTypingIndicator() {
+  const feed = document.getElementById('chat-feed');
+  if (!feed) return null;
+  const row = document.createElement('div');
+  row.className = 'chat-msg-group bot';
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-bubble chat-typing-bubble';
+  bubble.innerHTML =
+    '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+  row.appendChild(bubble);
+  feed.appendChild(row);
+  scrollChatToBottom();
+  return row;
+}
+
+function mapSingleButton(btn) {
+  if (btn.url || btn.href) {
+    return { label: btn.text || btn.label, href: btn.url || btn.href };
+  }
+  if (btn.navigate || btn.module) {
+    return {
+      label: btn.text || btn.label,
+      onClick: () => navigateTo(btn.navigate || btn.module),
+    };
+  }
+  if (btn.copy) {
+    return {
+      label: btn.text || btn.label || 'Copy',
+      onClick: () => copyText(btn.copy, 'Copied!'),
+    };
+  }
+  return {
+    label: btn.text || btn.label || 'Run',
+    command: btn.callback_data || btn.command || '',
+  };
+}
+
+function mapBrainInlineButtons(rawButtons) {
+  if (!Array.isArray(rawButtons) || rawButtons.length === 0) return [];
+  return rawButtons.map((item) => {
+    if (Array.isArray(item)) {
+      return item.map((btn) => mapSingleButton(btn));
+    }
+    return [mapSingleButton(item)];
+  });
+}
+
+async function resolveCommandLive(rawText) {
+  const cmd = rawText.trim().toLowerCase();
   const uid = getEffectiveUid();
 
-  let webhookAck = false;
+  sendWebhookEvent(rawText, { command: cmd }).catch(() => {});
+
   try {
-    await sendWebhookEvent(rawInput, { command: cmd, uid });
-    webhookAck = true;
-  } catch {
-    webhookAck = false;
-  }
-
-  if (cmd === '/ping' || cmd === '/status') {
-    const meta = await checkBrainWebhook();
-    if (appState.brainOnline && meta) {
-      appendMessage(
-        'bot',
-        `Brain Webhook Online\nService: ${meta.service || 'mesgly-bot'}\nStatus: ${meta.status || 'ready'}\nProject: ${meta.projectId || 'mesgly'}\nWebhook Bridge: ${webhookAck ? 'OK' : 'Active'}`,
-        [
-          { label: 'Sync Profile', onClick: () => navigateTo('profile') },
-          { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
-        ]
-      );
-    } else {
-      appendMessage(
-        'bot',
-        'Brain Webhook is currently unreachable. Retrying connection automatically...',
-        [{ label: 'Retry /ping', onClick: () => respondToInput('/ping') }]
-      );
+    const res = await sendChatCommand(uid, rawText);
+    const reply = res.reply || res.message || res.text;
+    if (reply) {
+      const buttons = mapBrainInlineButtons(res.inline_keyboard || res.buttons);
+      appendChatMessage('bot', reply, buttons);
+      if (cmd === '/spin' || cmd === '/wallet' || cmd === '/start') {
+        syncLiveProfileFromBrain();
+      }
+      return;
     }
-    return;
-  }
-
-  if (cmd === '/prompts') {
-    if (!s.is_connected || !s.telegram_uid) {
-      appendMessage(
-        'bot',
-        'Connect your Telegram UID first to fetch live @MesglyBot confession prompts from The Brain.',
+  } catch (err) {
+    if (cmd === '/link') {
+      const link = getSecretLink();
+      appendChatMessage('bot', `Your Personal Secret Link:\n${link}`, [
         [
-          { label: 'Connect Telegram', onClick: () => navigateTo('profile') },
-          { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
+          { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
+          { label: 'Open @MesglyBot', href: BOT_URL },
+        ],
+      ]);
+      return;
+    }
+
+    if (cmd === '/start') {
+      const link = getSecretLink();
+      try {
+        const profile = await fetchLiveProfile(uid);
+        const u = profile.user || profile.profile || profile;
+        const coins = typeof u.coins === 'number' ? u.coins : 0;
+        if (appState.session) {
+          saveSession({ ...appState.session, coins });
+        }
+        appendChatMessage(
+          'bot',
+          `Web ID: ${appState.webUid}\nCoins: ${coins}\nSecret Link:\n${link}`,
+          [
+            [
+              { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
+              { label: 'Check Wallet', command: '/wallet' },
+            ],
+            [{ label: 'Open @MesglyBot', href: BOT_URL }],
+          ]
+        );
+      } catch {
+        appendChatMessage(
+          'bot',
+          `Web ID: ${appState.webUid}\nSecret Link:\n${link}`,
+          [
+            [
+              { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
+              { label: 'Open @MesglyBot', href: BOT_URL },
+            ],
+          ]
+        );
+      }
+      return;
+    }
+
+    if (cmd === '/wallet') {
+      try {
+        const profile = await fetchLiveProfile(uid);
+        const u = profile.user || profile.profile || profile;
+        if (appState.session && typeof u.coins === 'number') {
+          saveSession({ ...appState.session, coins: u.coins });
+        }
+        appendChatMessage(
+          'bot',
+          `Wallet Balance: ${u.coins ?? 0} Coins\nVIP: ${u.is_vip ? 'Active' : 'Standard'}`,
+          [
+            [
+              { label: 'Recharge Coins', onClick: () => navigateTo('shop') },
+              { label: 'Daily Spin', command: '/spin' },
+            ],
+          ]
+        );
+      } catch (walletErr) {
+        appendChatMessage(
+          'bot',
+          walletErr.isNotFound
+            ? 'Live wallet sync is unavailable right now. Check @MesglyBot on Telegram.'
+            : `Unable to load wallet: ${walletErr.message}`,
+          [[{ label: 'Open @MesglyBot', href: BOT_URL }]]
+        );
+      }
+      return;
+    }
+
+    if (cmd === '/spin') {
+      try {
+        const spinRes = await executeDailySpin(uid);
+        const reward = spinRes.reward ?? spinRes.coins_won ?? spinRes.coins ?? 0;
+        if (appState.session) {
+          const nextCoins =
+            typeof spinRes.balance === 'number'
+              ? spinRes.balance
+              : (appState.session.coins || 0) + reward;
+          saveSession({ ...appState.session, coins: nextCoins, last_spin_at: Date.now() });
+        }
+        appendChatMessage('bot', `Lucky Spin Result: +${reward} Coins!`, [
+          [{ label: 'Check Wallet', command: '/wallet' }],
+        ]);
+      } catch (spinErr) {
+        appendChatMessage(
+          'bot',
+          spinErr.isNotFound
+            ? 'Daily Spin is unavailable right now. Try /spin in @MesglyBot.'
+            : `Daily Spin: ${spinErr.message}`,
+          [[{ label: 'Open @MesglyBot', href: BOT_URL }]]
+        );
+      }
+      return;
+    }
+
+    if (cmd === '/help') {
+      appendChatMessage(
+        'bot',
+        'Available Commands:\n/start — Start bot & get link\n/link — Get your secret link\n/wallet — Check coins & recharge\n/spin — Daily 0-500 Lucky Spin\n/help — Rules & Official Support',
+        [
+          [
+            { label: 'Official Support', href: SUPPORT_URL },
+            { label: 'Open @MesglyBot', href: BOT_URL },
+          ],
         ]
       );
       return;
     }
 
-    try {
-      const formRes = await apiRequest(`/api/form?u=${encodeURIComponent(s.telegram_uid)}`, {
-        method: 'GET',
-      });
-      const prompts = formRes.prompts || formRes.questions || formRes.suggestions || [];
-      const promptLines =
-        Array.isArray(prompts) && prompts.length > 0
-          ? prompts
-              .slice(0, 5)
-              .map((p, idx) => `${idx + 1}. ${typeof p === 'string' ? p : p?.text || p?.prompt || ''}`)
-              .join('\n')
-          : 'No custom prompts returned yet — default confession prompts active.';
-      appendMessage('bot', `Live Brain Prompts for ${s.name}:\n${promptLines}`, [
-        { label: 'Copy Secret Link', onClick: () => copyText(getSecretLink(), 'Secret link copied!') },
-      ]);
-    } catch (err) {
-      appendMessage(
-        'bot',
-        `Brain lookup: ${err.message || 'Profile not registered in @MesglyBot yet.'}\nSend /start to @MesglyBot on Telegram to activate your live profile.`,
-        [{ label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' }]
-      );
+    const isMissingChat = err.status === 404 || err.isNotFound;
+    if (!isMissingChat) showToast(err.message || 'Chat response unavailable.', true);
+    appendChatMessage(
+      'bot',
+      isMissingChat
+        ? 'Message sent to @MesglyBot. Try /start, /link, /help or open Telegram.'
+        : `Could not process message: ${err.message}`,
+      [
+        [
+          { label: '/help', command: '/help' },
+          { label: 'Open @MesglyBot', href: BOT_URL },
+        ],
+      ]
+    );
+  }
+}
+
+export async function dispatchChatInput(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text || isSending) return;
+
+  isSending = true;
+  appendChatMessage('user', text);
+  const typingNode = appendTypingIndicator();
+
+  try {
+    await resolveCommandLive(text);
+  } finally {
+    typingNode?.remove();
+    isSending = false;
+  }
+}
+
+export function openCommandSheet() {
+  const sheet = document.getElementById('chat-command-sheet');
+  const backdrop = document.getElementById('chat-sheet-backdrop');
+  const btn = document.getElementById('chat-cmd-btn');
+  if (!sheet || !backdrop) return;
+  backdrop.hidden = false;
+  sheet.hidden = false;
+  window.requestAnimationFrame(() => {
+    backdrop.classList.add('is-open');
+    sheet.classList.add('is-open');
+  });
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+}
+
+export function closeCommandSheet() {
+  const sheet = document.getElementById('chat-command-sheet');
+  const backdrop = document.getElementById('chat-sheet-backdrop');
+  const btn = document.getElementById('chat-cmd-btn');
+  if (!sheet || !backdrop) return;
+  backdrop.classList.remove('is-open');
+  sheet.classList.remove('is-open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  window.setTimeout(() => {
+    if (!sheet.classList.contains('is-open')) {
+      sheet.hidden = true;
+      backdrop.hidden = true;
     }
-    return;
-  }
+  }, 220);
+}
 
-  if (cmd === '/start') {
-    appendMessage(
-      'bot',
-      `Welcome to @MesglyBot Interactive Console!\nWebhook: ${
-        webhookAck ? 'Connected (OK)' : appState.brainOnline ? 'Ready' : 'Syncing'
-      }\nWallet: ${s.coins} Coins · Messages: ${s.messages.length}\nTap an inline action below to manage your account.`,
-      [
-        { label: 'Copy Secret Link', onClick: () => copyText(getSecretLink(), 'Link copied!') },
-        { label: 'Ping Brain', onClick: () => respondToInput('/ping') },
-        { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
-      ]
-    );
-    return;
-  }
+function renderCommandSheetList() {
+  const listEl = document.getElementById('chat-command-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
 
-  if (cmd === '/link') {
-    let brainStatusNote = s.is_connected ? '1-to-1 Locked' : 'Guest Session';
-    if (s.is_connected && s.telegram_uid) {
-      try {
-        await apiRequest(`/api/form?u=${encodeURIComponent(s.telegram_uid)}`, { method: 'GET' });
-        brainStatusNote = '1-to-1 Locked · Live on Brain';
-      } catch {
-        brainStatusNote = '1-to-1 Locked (Send /start on @MesglyBot if not registered)';
-      }
-    }
-    appendMessage(
-      'bot',
-      `Your Secret Confession Link:\n${getSecretLink()}\n\nBinding: ${brainStatusNote}`,
-      [
-        { label: 'Copy Link', onClick: () => copyText(getSecretLink(), 'Secret link copied!') },
-        { label: 'Connect Telegram', onClick: () => navigateTo('profile') },
-      ]
-    );
-    return;
-  }
+  BOT_COMMANDS.forEach((item) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cmd-sheet-item';
 
-  if (cmd === '/balance') {
-    appendMessage(
-      'bot',
-      `Current Balance: ${s.coins} Coins\nTier: ${
-        s.is_vip ? s.vip_tier || 'VIP Active' : 'Free Tier'
-      }`,
-      [
-        { label: 'Recharge Coins', onClick: () => navigateTo('shop', 'coins') },
-        { label: 'Transfer Coins', onClick: () => navigateTo('transfer') },
-      ]
-    );
-    return;
-  }
+    const cmdCode = document.createElement('span');
+    cmdCode.className = 'cmd-sheet-name';
+    cmdCode.textContent = item.command;
 
-  if (cmd === '/otp') {
-    appendMessage(
-      'bot',
-      '6-digit security OTP codes for 1-to-1 Telegram Binding, Ownership Transfer, and Coin Transfers are delivered directly inside @MesglyBot on Telegram.',
-      [
-        { label: 'Go to Profile Binding', onClick: () => navigateTo('profile') },
-        { label: 'Launch @MesglyBot', href: 'https://t.me/MesglyBot' },
-      ]
-    );
-    return;
-  }
+    const descSpan = document.createElement('span');
+    descSpan.className = 'cmd-sheet-desc';
+    descSpan.textContent = item.description;
 
-  if (cmd === '/help') {
-    appendMessage(
-      'bot',
-      'Commands supported:\n/start — Account summary & webhook sync\n/ping — Check live Brain webhook health\n/prompts — Fetch live Brain prompts\n/link — View & copy confession URL\n/balance — Check coins & VIP status\n/otp — Security & 1-to-1 lock info',
-      [
-        { label: 'View Inbox', onClick: () => navigateTo('messages') },
-        { label: 'Leaderboards', onClick: () => navigateTo('leaderboard') },
-      ]
-    );
-    return;
-  }
+    btn.append(cmdCode, descSpan);
+    btn.addEventListener('click', () => {
+      closeCommandSheet();
+      dispatchChatInput(item.command);
+    });
 
-  appendMessage(
-    'bot',
-    `@MesglyBot Webhook ${webhookAck ? 'dispatched' : 'queued'}: "${rawInput}"\nUse /ping, /prompts, /link, /balance, or /otp for instant commands.`,
-    [
-      { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
-      { label: 'Go to Shop', onClick: () => navigateTo('shop', 'coins') },
-    ]
-  );
+    listEl.appendChild(btn);
+  });
+}
+
+export function focusChatInput() {
+  scrollChatToBottom();
+  document.getElementById('chat-input')?.focus();
 }
 
 export function initChat() {
+  renderCommandSheetList();
+
   if (!initialized) {
     initialized = true;
-    appendMessage(
+    appendChatMessage(
       'bot',
-      'Hello! I am @MesglyBot connected via Brain Webhook.\nUse the slash commands or inline buttons below to ping the webhook, fetch live prompts, and manage your account.',
+      'Welcome to @MesglyBot.\nTap the [/] button below or type a command.',
       [
-        { label: 'Ping Webhook', onClick: () => respondToInput('/ping') },
-        { label: 'Get Secret Link', onClick: () => respondToInput('/link') },
-        { label: 'Check Balance', onClick: () => respondToInput('/balance') },
-        { label: 'Open @MesglyBot', href: 'https://t.me/MesglyBot' },
+        [
+          { label: '/start', command: '/start' },
+          { label: '/link', command: '/link' },
+        ],
+        [
+          { label: '/wallet', command: '/wallet' },
+          { label: 'Open Telegram', href: BOT_URL },
+        ],
       ]
     );
   }
 
-  document.querySelectorAll('.quick-cmd').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cmd = btn.dataset.cmd;
-      appendMessage('user', cmd);
-      window.setTimeout(() => respondToInput(cmd), 150);
-    });
+  document.getElementById('chat-cmd-btn')?.addEventListener('click', () => {
+    const sheet = document.getElementById('chat-command-sheet');
+    if (sheet?.classList.contains('is-open')) {
+      closeCommandSheet();
+    } else {
+      openCommandSheet();
+    }
   });
+
+  document.getElementById('chat-sheet-backdrop')?.addEventListener('click', closeCommandSheet);
+  document.getElementById('chat-sheet-close')?.addEventListener('click', closeCommandSheet);
 
   document.getElementById('chat-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const input = document.getElementById('chat-input');
-    const text = input.value.trim();
+    const text = input ? input.value.trim() : '';
     if (!text) return;
-    appendMessage('user', text);
-    input.value = '';
-    window.setTimeout(() => respondToInput(text), 180);
+    if (input) input.value = '';
+    closeCommandSheet();
+    dispatchChatInput(text);
   });
 }
