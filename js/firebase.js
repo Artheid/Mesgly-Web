@@ -11,6 +11,8 @@ import {
   limit,
 } from 'firebase/firestore';
 
+export const LINKED_API_DATABASE_ID = 'ai-studio-4f66cd44-8eaa-45f9-b5e0-b5609ea4d5eb';
+
 export const OperationType = Object.freeze({
   CREATE: 'create',
   UPDATE: 'update',
@@ -22,6 +24,7 @@ export const OperationType = Object.freeze({
 
 let appInstance = null;
 let dbInstance = null;
+let linkedDbInstance = null;
 let initPromise = null;
 let connectionTested = false;
 
@@ -56,7 +59,9 @@ async function testConnection(db) {
 }
 
 export async function initFirestoreClient() {
-  if (dbInstance) return dbInstance;
+  if (dbInstance) {
+    return { db: dbInstance, linkedDb: linkedDbInstance };
+  }
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
@@ -67,10 +72,15 @@ export async function initFirestoreClient() {
     const firebaseConfig = await res.json();
     appInstance = getApps().length ? getApp() : initializeApp(firebaseConfig);
     dbInstance = getFirestore(appInstance, firebaseConfig.firestoreDatabaseId);
+    linkedDbInstance =
+      firebaseConfig.firestoreDatabaseId === LINKED_API_DATABASE_ID
+        ? dbInstance
+        : getFirestore(appInstance, LINKED_API_DATABASE_ID);
+
     if (typeof window !== 'undefined') {
       testConnection(dbInstance);
     }
-    return dbInstance;
+    return { db: dbInstance, linkedDb: linkedDbInstance };
   })();
 
   try {
@@ -81,25 +91,25 @@ export async function initFirestoreClient() {
   }
 }
 
-export async function fetchStoreCatalogFromFirestore() {
-  const db = await initFirestoreClient();
-
+async function readStoreCatalogFromDb(targetDb, throwFormattedError = true) {
   let packages = [];
   const packagesPath = 'packages';
   try {
-    const q = query(collection(db, packagesPath), where('active', '==', true), limit(30));
+    const q = query(collection(targetDb, packagesPath), where('active', '==', true), limit(30));
     const snap = await getDocs(q);
     packages = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => Number(a.sort_order ?? 999) - Number(b.sort_order ?? 999));
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, packagesPath);
+    if (throwFormattedError) {
+      handleFirestoreError(error, OperationType.LIST, packagesPath);
+    }
   }
 
   let paymentNumbers = null;
   const configPath = 'store_config/payment';
   try {
-    const cfgSnap = await getDoc(doc(db, 'store_config', 'payment'));
+    const cfgSnap = await getDoc(doc(targetDb, 'store_config', 'payment'));
     if (cfgSnap.exists()) {
       const cfg = cfgSnap.data() || {};
       const bkash = String(cfg.bkash || '').trim();
@@ -109,11 +119,29 @@ export async function fetchStoreCatalogFromFirestore() {
       }
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, configPath);
+    if (throwFormattedError) {
+      handleFirestoreError(error, OperationType.GET, configPath);
+    }
   }
 
-  return {
-    packages,
-    payment_numbers: paymentNumbers,
-  };
+  return { packages, payment_numbers: paymentNumbers };
+}
+
+export async function fetchStoreCatalogFromFirestore() {
+  const { db, linkedDb } = await initFirestoreClient();
+  const primary = await readStoreCatalogFromDb(db, true);
+
+  if (
+    linkedDb &&
+    linkedDb !== db &&
+    (primary.packages.length === 0 || !primary.payment_numbers)
+  ) {
+    const secondary = await readStoreCatalogFromDb(linkedDb, false);
+    return {
+      packages: primary.packages.length > 0 ? primary.packages : secondary.packages,
+      payment_numbers: primary.payment_numbers || secondary.payment_numbers,
+    };
+  }
+
+  return primary;
 }

@@ -3,7 +3,7 @@
   "appId": "1:412272814069:web:b1be16dd7e52c6471da2bc",
   "apiKey": "AIzaSyCUNzcmgJvTBr5zX4BRN4k15ocU-rsDYzg",
   "authDomain": "mesgly.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-4f66cd44-8eaa-45f9-b5e0-b5609ea4d5eb",
+  "firestoreDatabaseId": "mesgly-web-store",
   "storageBucket": "mesgly.firebasestorage.app",
   "messagingSenderId": "412272814069",
   "measurementId": "",
