@@ -384,6 +384,31 @@ a {
   border: 1px solid rgba(248, 113, 113, 0.3);
   color: var(--tg-red);
   font-size: 0.875rem;
+  user-select: text;
+  -webkit-user-select: text;
+  word-break: break-word;
+}
+
+.error-copy-btn,
+.error-copy-inline-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  flex-shrink: 0;
+  align-self: flex-start;
+  transition: background-color 140ms var(--ease-tg);
+}
+
+.error-copy-btn:hover,
+.error-copy-inline-btn:hover {
+  background: rgba(248, 113, 113, 0.28);
 }
 
 .module-toolbar {
@@ -524,6 +549,18 @@ a {
   background: #2f1b22;
   border-color: rgba(248, 113, 113, 0.45);
   color: #fecaca;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.error-copy-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 @media (min-width: 768px) {

@@ -314,6 +314,7 @@ export function requestOtpCode(telegramId, webUid) {
   return apiRequest('/api/auth/request-code', {
     method: 'POST',
     body: JSON.stringify({
+      identifier: telegramId,
       telegram_id_or_username: telegramId,
       telegram_id: telegramId,
       web_uid: webUid,
@@ -328,7 +329,10 @@ export function verifyOtpCode(code, webUid, identifier = '') {
     method: 'POST',
     body: JSON.stringify({
       identifier,
+      telegram_id: identifier,
+      telegram_id_or_username: identifier,
       code,
+      otp: code,
       web_uid: webUid,
       user_id: webUid,
       auth_token: appState.authToken || undefined,

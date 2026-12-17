@@ -155,7 +155,7 @@ async function handleVerifyOtpSubmit(e, onMergedCallback) {
       appState.webUid || getEffectiveUid(),
       authState.pendingTelegramId
     );
-    if (!res || res.success !== true) {
+    if (!res || (res.success !== true && res.ok !== true)) {
       throw new Error(res?.error || 'OTP verification failed.');
     }
 

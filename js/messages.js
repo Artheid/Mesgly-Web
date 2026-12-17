@@ -5,6 +5,7 @@ import {
   openModal,
   closeModal,
   showToast,
+  createErrorCopyButton,
 } from './config.js';
 import { fetchLiveMessages, unlockMessageClue, sendMessageReply } from './api.js';
 import { saveSession } from './state.js';
@@ -57,14 +58,15 @@ export function renderMessages(errorMsg = '') {
     title.className = 'state-title';
     title.textContent = 'Unable to load messages';
     const desc = document.createElement('p');
-    desc.className = 'state-desc';
+    desc.className = 'state-desc allow-copy';
     desc.textContent = errorMsg;
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn-tonal btn-sm';
     retryBtn.textContent = 'Retry';
     retryBtn.addEventListener('click', syncMessagesFromBrain);
-    card.append(title, desc, retryBtn);
+    const copyBtn = createErrorCopyButton(errorMsg);
+    card.append(title, desc, retryBtn, copyBtn);
     listEl.appendChild(card);
     return;
   }

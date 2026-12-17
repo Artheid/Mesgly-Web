@@ -6,6 +6,7 @@ import {
   openModal,
   closeModal,
   showToast,
+  createErrorCopyButton,
 } from './config.js';
 import { fetchStoreData, submitStoreOrder } from './api.js';
 
@@ -198,14 +199,15 @@ export function renderShop(errorMsg = '') {
     title.className = 'state-title';
     title.textContent = 'Store unavailable';
     const desc = document.createElement('p');
-    desc.className = 'state-desc';
+    desc.className = 'state-desc allow-copy';
     desc.textContent = errorMsg;
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn-tonal btn-sm';
     retryBtn.textContent = 'Retry';
     retryBtn.addEventListener('click', loadShopData);
-    card.append(title, desc, retryBtn);
+    const copyBtn = createErrorCopyButton(errorMsg);
+    card.append(title, desc, retryBtn, copyBtn);
     grid.appendChild(card);
     renderPaymentNumbers(errorMsg);
     renderOrdersTable();
@@ -312,9 +314,18 @@ export async function loadShopData() {
     renderShop();
   } catch (err) {
     appState.storeLoading = false;
+    let rawMsg = err.message || 'Could not load store data.';
+    if (rawMsg.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(rawMsg);
+        if (parsed?.error) rawMsg = `${parsed.error} (${parsed.path || 'store'})`;
+      } catch {
+        // Keep raw message
+      }
+    }
     const msg = err.isNotFound
       ? 'Store endpoint (/api/web/packages) is not active on the backend server yet.'
-      : err.message || 'Could not load store data.';
+      : rawMsg;
     if (!err.isNotFound) showToast(msg, true);
     renderShop(msg);
   }

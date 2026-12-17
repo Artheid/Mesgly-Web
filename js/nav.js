@@ -8,6 +8,8 @@ import {
   openModal,
   closeModal,
   showToast,
+  initErrorCopySystem,
+  createErrorCopyButton,
 } from './config.js';
 import {
   fetchRecipientForm,
@@ -141,14 +143,15 @@ function renderLeaderboardView(errorMsg = '') {
     const wrap = document.createElement('div');
     wrap.className = 'empty-state';
     const p = document.createElement('p');
-    p.className = 'state-desc';
+    p.className = 'state-desc allow-copy';
     p.textContent = errorMsg;
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn-tonal btn-sm';
     retryBtn.textContent = 'Retry';
     retryBtn.addEventListener('click', loadLeaderboardsData);
-    wrap.append(p, retryBtn);
+    const copyBtn = createErrorCopyButton(errorMsg);
+    wrap.append(p, retryBtn, copyBtn);
     container.appendChild(wrap);
     return;
   }
@@ -564,6 +567,7 @@ async function initDashboardMode() {
 
 async function bootstrap() {
   bindModalClosers();
+  initErrorCopySystem();
   initFirestoreClient().catch(() => {});
   const params = new URLSearchParams(window.location.search);
   const targetUser = (params.get('u') || '').trim();

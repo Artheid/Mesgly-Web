@@ -147,9 +147,91 @@ export function showToast(message, isError = false) {
   if (!container || !message) return;
   const item = document.createElement('div');
   item.className = `toast-item${isError ? ' is-error' : ''}`;
-  item.textContent = message;
+
+  if (isError) {
+    const textSpan = document.createElement('span');
+    textSpan.className = 'error-copy-text allow-copy';
+    textSpan.textContent = message;
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'error-copy-btn';
+    copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', () => copyText(String(message), 'Error copied!'));
+
+    item.append(textSpan, copyBtn);
+  } else {
+    item.textContent = message;
+  }
+
   container.appendChild(item);
-  window.setTimeout(() => item.remove(), 3600);
+  window.setTimeout(() => item.remove(), isError ? 7000 : 3600);
+}
+
+export function createErrorCopyButton(getErrorText) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'error-copy-inline-btn';
+  btn.textContent = 'Copy Error';
+  btn.addEventListener('click', () => {
+    const txt = typeof getErrorText === 'function' ? getErrorText() : String(getErrorText || '');
+    if (txt) copyText(txt, 'Error copied!');
+  });
+  return btn;
+}
+
+function syncAlertErrorCopyButton(el) {
+  if (!el) return;
+  const text = (el.textContent || '').trim();
+  const isVisible = !el.hidden && Boolean(text);
+  const next = el.nextElementSibling;
+  const hasBtn = Boolean(next && next.classList.contains('error-copy-inline-btn'));
+
+  if (isVisible) {
+    if (!hasBtn) {
+      const btn = createErrorCopyButton(() => (el.textContent || '').trim());
+      el.insertAdjacentElement('afterend', btn);
+    } else {
+      next.hidden = false;
+    }
+  } else if (hasBtn) {
+    next.hidden = true;
+  }
+}
+
+export function initErrorCopySystem() {
+  const syncAll = () => {
+    document.querySelectorAll('.alert-error').forEach(syncAlertErrorCopyButton);
+    const confErrText = document.getElementById('conf-error-text');
+    const confErrWrap = document.getElementById('conf-error');
+    if (confErrText && confErrWrap) {
+      const next = confErrText.nextElementSibling;
+      const hasBtn = Boolean(next && next.classList.contains('error-copy-inline-btn'));
+      const txt = (confErrText.textContent || '').trim();
+      if (!confErrWrap.hidden && txt) {
+        if (!hasBtn) {
+          confErrText.insertAdjacentElement(
+            'afterend',
+            createErrorCopyButton(() => (confErrText.textContent || '').trim())
+          );
+        } else {
+          next.hidden = false;
+        }
+      } else if (hasBtn) {
+        next.hidden = true;
+      }
+    }
+  };
+
+  syncAll();
+  const observer = new MutationObserver(syncAll);
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['hidden'],
+  });
 }
 
 export async function copyText(text, successMsg = 'Copied to clipboard!') {

@@ -170,11 +170,12 @@ async function resolveCommandLive(rawText) {
 
     if (cmd === '/start') {
       const link = getSecretLink();
+      const cachedCoins = typeof appState.session?.coins === 'number' ? appState.session.coins : 0;
       try {
         const profile = await fetchLiveProfile(uid);
         const u = profile.user || profile.profile || profile;
-        const coins = typeof u.coins === 'number' ? u.coins : 0;
-        if (appState.session) {
+        const coins = typeof u.coins === 'number' ? u.coins : cachedCoins;
+        if (appState.session && typeof u.coins === 'number') {
           saveSession({ ...appState.session, coins });
         }
         appendChatMessage(
@@ -191,7 +192,7 @@ async function resolveCommandLive(rawText) {
       } catch {
         appendChatMessage(
           'bot',
-          `Web ID: ${appState.webUid}\nSecret Link:\n${link}`,
+          `Web ID: ${appState.webUid}\nCoins: ${cachedCoins}\nSecret Link:\n${link}`,
           [
             [
               { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
@@ -204,15 +205,19 @@ async function resolveCommandLive(rawText) {
     }
 
     if (cmd === '/wallet') {
+      const cachedCoins = typeof appState.session?.coins === 'number' ? appState.session.coins : 0;
+      const cachedVip = Boolean(appState.session?.is_vip);
       try {
         const profile = await fetchLiveProfile(uid);
         const u = profile.user || profile.profile || profile;
+        const coins = typeof u.coins === 'number' ? u.coins : cachedCoins;
+        const isVip = typeof u.is_vip === 'boolean' ? u.is_vip : cachedVip;
         if (appState.session && typeof u.coins === 'number') {
           saveSession({ ...appState.session, coins: u.coins });
         }
         appendChatMessage(
           'bot',
-          `Wallet Balance: ${u.coins ?? 0} Coins\nVIP: ${u.is_vip ? 'Active' : 'Standard'}`,
+          `Wallet Balance: ${coins} Coins\nVIP: ${isVip ? 'Active' : 'Standard'}`,
           [
             [
               { label: 'Recharge Coins', onClick: () => navigateTo('shop') },
@@ -220,13 +225,16 @@ async function resolveCommandLive(rawText) {
             ],
           ]
         );
-      } catch (walletErr) {
+      } catch {
         appendChatMessage(
           'bot',
-          walletErr.isNotFound
-            ? 'Live wallet sync is unavailable right now. Check @MesglyBot on Telegram.'
-            : `Unable to load wallet: ${walletErr.message}`,
-          [[{ label: 'Open @MesglyBot', href: BOT_URL }]]
+          `Wallet Balance: ${cachedCoins} Coins\nVIP: ${cachedVip ? 'Active' : 'Standard'}`,
+          [
+            [
+              { label: 'Recharge Coins', onClick: () => navigateTo('shop') },
+              { label: 'Daily Spin', command: '/spin' },
+            ],
+          ]
         );
       }
       return;
@@ -235,12 +243,14 @@ async function resolveCommandLive(rawText) {
     if (cmd === '/spin') {
       try {
         const spinRes = await executeDailySpin(uid);
-        const reward = spinRes.reward ?? spinRes.coins_won ?? spinRes.coins ?? 0;
+        const reward = spinRes.reward ?? spinRes.coins_won ?? 0;
         if (appState.session) {
           const nextCoins =
-            typeof spinRes.balance === 'number'
-              ? spinRes.balance
-              : (appState.session.coins || 0) + reward;
+            typeof spinRes.coins === 'number'
+              ? spinRes.coins
+              : typeof spinRes.balance === 'number'
+                ? spinRes.balance
+                : (appState.session.coins || 0) + reward;
           saveSession({ ...appState.session, coins: nextCoins, last_spin_at: Date.now() });
         }
         appendChatMessage('bot', `Lucky Spin Result: +${reward} Coins!`, [
