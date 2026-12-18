@@ -5,6 +5,9 @@ export const PROD_ORIGIN = 'https://mesgly.artheid.workers.dev';
 export const SESSION_KEY = 'mesgly_web_session';
 export const WEB_UID_KEY = 'mesgly_web_uid';
 
+export const ADMIN_TELEGRAM_UIDS = ['31135214'];
+export const ADMIN_USERNAMES = ['artheidstudioo'];
+
 export const DAILY_SPIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const BOT_URL = 'https://t.me/MesglyBot';
@@ -87,6 +90,31 @@ export function registerRouter(fn) {
 
 export function navigateTo(moduleId, subOption) {
   if (routerFn) routerFn(moduleId, subOption);
+}
+
+export function isAdminSession(session) {
+  if (!session || !session.is_connected) return false;
+  if (session.is_admin === true) return true;
+  const tgUid = String(session.telegram_uid || session.telegram_id || '').trim();
+  if (tgUid && ADMIN_TELEGRAM_UIDS.includes(tgUid)) return true;
+  const uname = String(session.username || '')
+    .replace(/^@+/, '')
+    .trim()
+    .toLowerCase();
+  return Boolean(uname && ADMIN_USERNAMES.includes(uname));
+}
+
+export function isDefaultPlaceholderName(name) {
+  const cleaned = String(name || '')
+    .trim()
+    .toLowerCase();
+  return (
+    !cleaned ||
+    cleaned === 'mesgly user' ||
+    cleaned === 'mesgly web' ||
+    cleaned === 'megly websi' ||
+    cleaned === 'web user'
+  );
 }
 
 export function getEffectiveUid() {

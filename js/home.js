@@ -3,10 +3,13 @@ import {
   DAILY_SPIN_COOLDOWN_MS,
   getEffectiveUid,
   getSecretLink,
+  isDefaultPlaceholderName,
   copyText,
+  openModal,
+  closeModal,
   showToast,
 } from './config.js';
-import { executeDailySpin } from './api.js';
+import { executeDailySpin, updateWebProfile } from './api.js';
 import { ensureWebSessionRegistered, saveSession } from './state.js';
 
 function getSpinCooldownInfo() {
@@ -39,6 +42,22 @@ function getSpinCooldownInfo() {
 export function renderHome() {
   const s = appState.session;
   const p = appState.profileData;
+
+  const greetingEl = document.getElementById('home-profile-greeting');
+  const subEl = document.getElementById('home-profile-sub');
+  const hasRealName = Boolean(s?.name && !isDefaultPlaceholderName(s.name));
+  if (greetingEl) {
+    greetingEl.textContent = hasRealName
+      ? s.age
+        ? `${s.name} · Age ${s.age}`
+        : s.name
+      : 'Welcome to Mesgly';
+  }
+  if (subEl) {
+    subEl.textContent = hasRealName
+      ? 'Friends see this name when opening your confession link.'
+      : 'Add your Name & Age (takes 5s) so friends recognize your link.';
+  }
 
   const coins = typeof s?.coins === 'number' ? s.coins : typeof p?.coins === 'number' ? p.coins : null;
   const msgTotal =
@@ -173,7 +192,116 @@ async function handleDailySpin() {
   }
 }
 
+export function openQuickProfileModal() {
+  const s = appState.session;
+  const nameInput = document.getElementById('quick-profile-name');
+  const ageInput = document.getElementById('quick-profile-age');
+  const errEl = document.getElementById('quick-profile-error');
+
+  if (nameInput) {
+    nameInput.value = s?.name && !isDefaultPlaceholderName(s.name) ? s.name : '';
+  }
+  if (ageInput) {
+    ageInput.value = s?.age ? String(s.age) : '';
+  }
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  openModal('modal-quick-profile');
+}
+
+export function maybePromptQuickProfile() {
+  const s = appState.session;
+  if (!s || s.is_connected || s.profile_completed) return;
+  if (!isDefaultPlaceholderName(s.name)) return;
+  try {
+    if (window.sessionStorage.getItem('mesgly_skip_profile') === '1') return;
+  } catch {
+    // Ignore storage restriction
+  }
+  openQuickProfileModal();
+}
+
+async function handleQuickProfileSubmit(e) {
+  e.preventDefault();
+  const nameInput = document.getElementById('quick-profile-name');
+  const ageInput = document.getElementById('quick-profile-age');
+  const errEl = document.getElementById('quick-profile-error');
+  const saveBtn = document.getElementById('quick-profile-save-btn');
+
+  const name = (nameInput?.value || '').trim();
+  const rawAge = (ageInput?.value || '').trim();
+
+  if (errEl) errEl.hidden = true;
+  if (name.length < 2 || isDefaultPlaceholderName(name)) {
+    if (errEl) {
+      errEl.textContent = 'Enter your real name or nickname (at least 2 characters).';
+      errEl.hidden = false;
+    }
+    return;
+  }
+
+  let age = null;
+  if (rawAge) {
+    const parsedAge = Number(rawAge);
+    if (!Number.isInteger(parsedAge) || parsedAge < 10 || parsedAge > 120) {
+      if (errEl) {
+        errEl.textContent = 'Age must be between 10 and 120 (or leave blank).';
+        errEl.hidden = false;
+      }
+      return;
+    }
+    age = parsedAge;
+  }
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const uid = getEffectiveUid();
+    let serverUser = null;
+    if (uid && appState.authToken) {
+      const res = await updateWebProfile(uid, { name, age: age || undefined });
+      serverUser = res?.user || res || null;
+    }
+    if (appState.session) {
+      saveSession({
+        ...appState.session,
+        name: serverUser?.name || name,
+        age: typeof serverUser?.age === 'number' ? serverUser.age : age,
+        profile_completed: true,
+      });
+    }
+    closeModal('modal-quick-profile');
+    showToast('Profile saved!');
+  } catch (err) {
+    if (appState.session) {
+      saveSession({
+        ...appState.session,
+        name,
+        age,
+        profile_completed: true,
+      });
+    }
+    closeModal('modal-quick-profile');
+    showToast(err.message ? `Saved locally (${err.message})` : 'Profile saved!');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
 export function initHome({ onRetryRegistration } = {}) {
+  document.getElementById('open-quick-profile-btn')?.addEventListener('click', openQuickProfileModal);
+  document.getElementById('settings-edit-profile-btn')?.addEventListener('click', openQuickProfileModal);
+  document.getElementById('quick-profile-skip-btn')?.addEventListener('click', () => {
+    try {
+      window.sessionStorage.setItem('mesgly_skip_profile', '1');
+    } catch {
+      // Ignore storage restriction
+    }
+    closeModal('modal-quick-profile');
+  });
+  document.getElementById('quick-profile-form')?.addEventListener('submit', handleQuickProfileSubmit);
+
   document.getElementById('copy-link-btn')?.addEventListener('click', () => {
     const link = getSecretLink();
     if (link) copyText(link, 'Secret link copied!');

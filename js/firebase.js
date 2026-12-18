@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  onSnapshot,
   query,
   where,
   limit,
@@ -144,4 +145,42 @@ export async function fetchStoreCatalogFromFirestore() {
   }
 
   return primary;
+}
+
+export async function subscribeStoreCatalog(onUpdate) {
+  const { db } = await initFirestoreClient();
+  const q = query(collection(db, 'packages'), where('active', '==', true), limit(30));
+
+  const unsubPackages = onSnapshot(
+    q,
+    (snap) => {
+      const packages = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => Number(a.sort_order ?? 999) - Number(b.sort_order ?? 999));
+      onUpdate({ packages });
+    },
+    (error) => {
+      console.error('Firestore Store packages listener error:', error);
+    }
+  );
+
+  const unsubConfig = onSnapshot(
+    doc(db, 'store_config', 'payment'),
+    (cfgSnap) => {
+      if (cfgSnap.exists()) {
+        const cfg = cfgSnap.data() || {};
+        const bkash = String(cfg.bkash || '').trim();
+        const nagad = String(cfg.nagad || '').trim();
+        onUpdate({ payment_numbers: bkash || nagad ? { bkash, nagad } : null });
+      }
+    },
+    (error) => {
+      console.error('Firestore Store config listener error:', error);
+    }
+  );
+
+  return () => {
+    unsubPackages();
+    unsubConfig();
+  };
 }

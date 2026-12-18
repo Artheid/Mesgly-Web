@@ -2,6 +2,8 @@ import {
   appState,
   getEffectiveUid,
   getInitial,
+  isAdminSession,
+  isDefaultPlaceholderName,
   formatDateTime,
   openModal,
   closeModal,
@@ -14,10 +16,13 @@ import {
   toggleAdminUserBan,
   toggleAdminUserVip,
   updateAdminSettings,
+  saveAdminPackage,
+  saveAdminStoreNumbers,
+  cleanupUnnamedUsers,
 } from './api.js';
 
 function isAdminAuthorized() {
-  return Boolean(appState.session?.is_connected && appState.session?.is_admin === true);
+  return isAdminSession(appState.session);
 }
 
 function createSvgIcon(pathD) {
@@ -58,11 +63,11 @@ function renderAdminOrders() {
     meta.className = 'admin-order-meta';
 
     const title = document.createElement('strong');
-    title.textContent = `${order.package_name || order.package_id || 'Package'} · ${order.method || 'bKash/Nagad'}`;
+    title.textContent = `${order.package_label || order.package_name || order.package_id || 'Package'} · ${order.method || 'bKash/Nagad'}`;
 
     const sub = document.createElement('span');
     sub.className = 'mono-code allow-copy';
-    sub.textContent = `UID: ${order.uid || '—'} · TrxID: ${order.trx_id || '—'} · ${order.status || 'pending'}`;
+    sub.textContent = `UID: ${order.user_id || order.uid || '—'} · TrxID: ${order.trx_id || '—'} · ${order.status || 'pending'}`;
 
     meta.append(title, sub);
     row.appendChild(meta);
@@ -117,13 +122,16 @@ export function renderAdminUsers() {
   }
 
   const queryText = (document.getElementById('admin-user-search')?.value || '').trim().toLowerCase();
+  const hideUnnamed = Boolean(document.getElementById('admin-filter-unnamed')?.checked);
   const users = Array.isArray(appState.adminState.users) ? appState.adminState.users : [];
-  const filtered = queryText
-    ? users.filter((u) => {
-        const hay = `${u.name || ''} ${u.username || ''} ${u.telegram_uid || ''} ${u.uid || ''} ${u.web_uid || ''}`.toLowerCase();
-        return hay.includes(queryText);
-      })
-    : users;
+  const filtered = users.filter((u) => {
+    if (hideUnnamed && isDefaultPlaceholderName(u.name) && !u.username) {
+      return false;
+    }
+    if (!queryText) return true;
+    const hay = `${u.name || ''} ${u.username || ''} ${u.telegram_uid || ''} ${u.uid || ''} ${u.web_uid || ''}`.toLowerCase();
+    return hay.includes(queryText);
+  });
 
   grid.innerHTML = '';
 
@@ -344,9 +352,13 @@ export async function loadAdminCenter() {
 
     const maintToggle = document.getElementById('admin-toggle-maintenance');
     const adsToggle = document.getElementById('admin-toggle-ads');
+    const bkashInput = document.getElementById('admin-bkash-input');
+    const nagadInput = document.getElementById('admin-nagad-input');
 
     if (maintToggle) maintToggle.checked = appState.adminState.maintenance;
     if (adsToggle) adsToggle.checked = appState.adminState.ads;
+    if (bkashInput && appState.paymentNumbers?.bkash) bkashInput.value = appState.paymentNumbers.bkash;
+    if (nagadInput && appState.paymentNumbers?.nagad) nagadInput.value = appState.paymentNumbers.nagad;
 
     appState.adminLoading = false;
     renderAdminOrders();
@@ -358,8 +370,90 @@ export async function loadAdminCenter() {
   }
 }
 
+async function handleSaveStoreNumbers(e) {
+  e.preventDefault();
+  if (!isAdminAuthorized()) return;
+  const bkash = document.getElementById('admin-bkash-input')?.value.trim() || '';
+  const nagad = document.getElementById('admin-nagad-input')?.value.trim() || '';
+  const btn = document.getElementById('admin-save-numbers-btn');
+  if (!bkash && !nagad) {
+    showToast('Enter at least one bKash or Nagad number.', true);
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    await saveAdminStoreNumbers(getEffectiveUid(), { bkash, nagad });
+    appState.paymentNumbers = { bkash, nagad };
+    showToast('Payment numbers saved.');
+  } catch (err) {
+    showToast(err.message || 'Could not save payment numbers on server.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function handlePublishPackage(e) {
+  e.preventDefault();
+  if (!isAdminAuthorized()) return;
+  const id = document.getElementById('admin-pkg-id')?.value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || '';
+  const type = document.getElementById('admin-pkg-type')?.value === 'vip' ? 'vip' : 'coins';
+  const name = document.getElementById('admin-pkg-name')?.value.trim() || '';
+  const val = Number(document.getElementById('admin-pkg-value')?.value || 0);
+  const priceBdt = Number(document.getElementById('admin-pkg-price')?.value || 0);
+  const description = document.getElementById('admin-pkg-desc')?.value.trim() || '';
+  const btn = document.getElementById('admin-save-pkg-btn');
+
+  if (!id || !name || !Number.isFinite(val) || val <= 0 || !Number.isFinite(priceBdt) || priceBdt < 0) {
+    showToast('Fill in Package ID, Title, Coins/Days, and Price (BDT).', true);
+    return;
+  }
+
+  const pkg = {
+    id,
+    name,
+    type,
+    coins: type === 'coins' ? Math.floor(val) : 0,
+    days: type === 'vip' ? Math.floor(val) : 0,
+    price_bdt: Math.floor(priceBdt),
+    description,
+    active: true,
+    sort_order: appState.storePackages.length + 1,
+  };
+
+  if (btn) btn.disabled = true;
+  try {
+    await saveAdminPackage(getEffectiveUid(), pkg);
+    document.getElementById('admin-package-form')?.reset();
+    showToast(`Published package "${name}".`);
+  } catch (err) {
+    showToast(err.message || 'Could not publish package to server.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function handleCleanupUnnamed() {
+  if (!isAdminAuthorized()) return;
+  const btn = document.getElementById('admin-cleanup-unnamed-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await cleanupUnnamedUsers(getEffectiveUid());
+    const count = Number(res.deleted_count ?? res.deleted ?? 0);
+    showToast(`Removed ${count} unnamed Mesgly Web account(s).`);
+    await loadAdminCenter();
+  } catch (err) {
+    showToast(err.message || 'Cleanup endpoint unavailable on server.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 export function initAdmin() {
   document.getElementById('admin-user-search')?.addEventListener('input', renderAdminUsers);
+  document.getElementById('admin-filter-unnamed')?.addEventListener('change', renderAdminUsers);
+  document.getElementById('admin-cleanup-unnamed-btn')?.addEventListener('click', handleCleanupUnnamed);
+  document.getElementById('admin-store-numbers-form')?.addEventListener('submit', handleSaveStoreNumbers);
+  document.getElementById('admin-package-form')?.addEventListener('submit', handlePublishPackage);
 
   document.getElementById('admin-toggle-maintenance')?.addEventListener('change', async (e) => {
     if (!isAdminAuthorized()) return;

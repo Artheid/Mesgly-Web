@@ -1090,7 +1090,67 @@
   color: #ffffff;
 }
 
+.home-profile-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.home-profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.home-profile-meta strong {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--tg-text);
+}
+
+.home-profile-meta span {
+  font-size: 0.8rem;
+  color: var(--tg-text-muted);
+}
+
+.admin-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--tg-text-secondary);
+  cursor: pointer;
+}
+
+.admin-filter-toggle input {
+  accent-color: var(--tg-blue);
+  width: 16px;
+  height: 16px;
+}
+
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
 @media (min-width: 640px) {
+  .admin-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .copy-bar {
     flex-direction: row;
   }

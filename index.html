@@ -40,6 +40,7 @@
       rel="stylesheet"
     />
 
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="./css/main.css" />
     <link rel="stylesheet" href="./css/nav.css" />
     <link rel="stylesheet" href="./css/cards.css" />
@@ -442,6 +443,16 @@
 
           <!-- VIEW 1: CLEAN HOME DASHBOARD -->
           <section id="module-home" class="module-view">
+            <div id="home-profile-strip" class="console-card home-profile-strip">
+              <div class="home-profile-meta">
+                <strong id="home-profile-greeting">Mesgly User</strong>
+                <span id="home-profile-sub">Set your Name &amp; Age so friends recognize your link.</span>
+              </div>
+              <button type="button" id="open-quick-profile-btn" class="btn-tonal btn-sm">
+                Edit Name &amp; Age
+              </button>
+            </div>
+
             <div class="stats-grid">
               <button type="button" class="metric-card" data-jump-module="messages">
                 <div class="metric-head">
@@ -716,6 +727,14 @@
 
                 <div class="profile-meta-list" style="margin-top: 14px">
                   <div class="meta-row">
+                    <span>Display Name</span>
+                    <code id="settings-display-name" class="allow-copy mono-code">—</code>
+                  </div>
+                  <div class="meta-row">
+                    <span>Age</span>
+                    <code id="settings-user-age" class="mono-code">—</code>
+                  </div>
+                  <div class="meta-row">
                     <span>Web ID</span>
                     <code id="settings-web-uid" class="allow-copy mono-code">—</code>
                   </div>
@@ -723,6 +742,11 @@
                     <span>Secret Link</span>
                     <code id="settings-secret-link" class="allow-copy mono-code">—</code>
                   </div>
+                </div>
+                <div class="stack-actions" style="margin-top: 12px">
+                  <button type="button" id="settings-edit-profile-btn" class="btn-tonal btn-sm">
+                    Edit Name &amp; Age
+                  </button>
                 </div>
               </div>
 
@@ -871,6 +895,15 @@
                   autocomplete="off"
                 />
               </div>
+              <div class="admin-toolbar-actions">
+                <label class="admin-filter-toggle">
+                  <input type="checkbox" id="admin-filter-unnamed" checked />
+                  <span>Hide unnamed Mesgly users</span>
+                </label>
+                <button type="button" id="admin-cleanup-unnamed-btn" class="btn-danger btn-sm">
+                  Cleanup Unnamed
+                </button>
+              </div>
             </div>
 
             <div class="admin-top-grid">
@@ -902,6 +935,112 @@
                 <h2 class="panel-title">Store Orders Queue</h2>
                 <p class="panel-subtitle">Approve or reject incoming bKash / Nagad TrxID requests.</p>
                 <div id="admin-orders-list" class="admin-orders-list" style="margin-top: 12px"></div>
+              </div>
+            </div>
+
+            <div class="admin-top-grid">
+              <div class="console-card">
+                <h2 class="panel-title">Store Payment Numbers</h2>
+                <p class="panel-subtitle">Update active bKash / Nagad Personal numbers on Cloudflare &amp; Store.</p>
+                <form id="admin-store-numbers-form" class="form-stack" style="margin-top: 12px" novalidate>
+                  <div class="field-group">
+                    <label for="admin-bkash-input" class="field-label">bKash Personal</label>
+                    <input
+                      id="admin-bkash-input"
+                      type="tel"
+                      class="field-input allow-copy"
+                      placeholder="01XXXXXXXXX"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label for="admin-nagad-input" class="field-label">Nagad Personal</label>
+                    <input
+                      id="admin-nagad-input"
+                      type="tel"
+                      class="field-input allow-copy"
+                      placeholder="01XXXXXXXXX"
+                    />
+                  </div>
+                  <button type="submit" id="admin-save-numbers-btn" class="btn-tonal btn-sm">
+                    Save Payment Numbers
+                  </button>
+                </form>
+              </div>
+
+              <div class="console-card">
+                <h2 class="panel-title">Publish Coin Pack / VIP Subscription</h2>
+                <p class="panel-subtitle">Add or update live packages in the Coins &amp; VIP Store.</p>
+                <form id="admin-package-form" class="form-stack" style="margin-top: 12px" novalidate>
+                  <div class="admin-form-grid">
+                    <div class="field-group">
+                      <label for="admin-pkg-id" class="field-label">Package ID</label>
+                      <input
+                        id="admin-pkg-id"
+                        type="text"
+                        class="field-input allow-copy mono-code"
+                        placeholder="e.g. vip_30d"
+                        required
+                      />
+                    </div>
+                    <div class="field-group">
+                      <label for="admin-pkg-type" class="field-label">Category</label>
+                      <select id="admin-pkg-type" class="field-input">
+                        <option value="coins">Coin Pack</option>
+                        <option value="vip">VIP Subscription</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="admin-form-grid">
+                    <div class="field-group">
+                      <label for="admin-pkg-name" class="field-label">Title</label>
+                      <input
+                        id="admin-pkg-name"
+                        type="text"
+                        class="field-input allow-copy"
+                        placeholder="e.g. Monthly VIP Pass"
+                        required
+                      />
+                    </div>
+                    <div class="field-group">
+                      <label for="admin-pkg-value" class="field-label">Coins or VIP Days</label>
+                      <input
+                        id="admin-pkg-value"
+                        type="number"
+                        min="1"
+                        step="1"
+                        class="field-input allow-copy"
+                        placeholder="e.g. 30 or 500"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div class="admin-form-grid">
+                    <div class="field-group">
+                      <label for="admin-pkg-price" class="field-label">Price (BDT)</label>
+                      <input
+                        id="admin-pkg-price"
+                        type="number"
+                        min="0"
+                        step="1"
+                        class="field-input allow-copy"
+                        placeholder="e.g. 99"
+                        required
+                      />
+                    </div>
+                    <div class="field-group">
+                      <label for="admin-pkg-desc" class="field-label">Description (Optional)</label>
+                      <input
+                        id="admin-pkg-desc"
+                        type="text"
+                        class="field-input allow-copy"
+                        placeholder="Unlock sender clues &amp; badge"
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" id="admin-save-pkg-btn" class="btn-primary btn-sm">
+                    Publish Package
+                  </button>
+                </form>
               </div>
             </div>
 
@@ -1049,6 +1188,63 @@
           </button>
         </div>
         <div id="admin-info-rows" class="profile-meta-list"></div>
+      </div>
+    </div>
+
+    <!-- Quick Profile Modal (Name & Age) -->
+    <div id="modal-quick-profile" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="quick-profile-modal-title" hidden>
+      <div class="tg-modal">
+        <div class="modal-header-row">
+          <h2 id="quick-profile-modal-title" class="modal-title">Quick Profile Setup</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-quick-profile" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <p class="modal-desc">
+          Add your Name &amp; Age in 5 seconds so friends recognize your link instead of seeing "Mesgly Web".
+        </p>
+
+        <form id="quick-profile-form" class="form-stack" novalidate>
+          <div class="field-group">
+            <label for="quick-profile-name" class="field-label">Your Name</label>
+            <input
+              id="quick-profile-name"
+              name="profile_name"
+              type="text"
+              inputmode="text"
+              autocomplete="name"
+              maxlength="40"
+              class="field-input allow-copy"
+              placeholder="e.g. Rafi, Tania..."
+              required
+            />
+          </div>
+          <div class="field-group">
+            <label for="quick-profile-age" class="field-label">Age (Optional)</label>
+            <input
+              id="quick-profile-age"
+              name="profile_age"
+              type="number"
+              min="10"
+              max="120"
+              inputmode="numeric"
+              class="field-input allow-copy"
+              placeholder="e.g. 20"
+            />
+          </div>
+          <p id="quick-profile-error" class="alert-error" role="alert" hidden></p>
+          <div class="otp-actions-row">
+            <button type="button" id="quick-profile-skip-btn" class="btn-ghost btn-sm">
+              Skip for now
+            </button>
+            <button type="submit" id="quick-profile-save-btn" class="btn-primary btn-inline">
+              Save Profile
+            </button>
+          </div>
+        </form>
       </div>
     </div>
 

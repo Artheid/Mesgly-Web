@@ -9,13 +9,72 @@ import {
   createErrorCopyButton,
 } from './config.js';
 import { fetchStoreData, submitStoreOrder } from './api.js';
+import { subscribeStoreCatalog } from './firebase.js';
+
+let storeUnsubscribe = null;
+let storeSyncRequested = false;
+
+function normalizePkg(pkg) {
+  if (!pkg || typeof pkg !== 'object') return pkg;
+  const days = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
+  const priceBdt = Number(pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0);
+  const title = pkg.label || pkg.name || pkg.title || 'Package';
+  const desc = pkg.desc || pkg.description || '';
+  return {
+    ...pkg,
+    name: title,
+    label: title,
+    days,
+    vip_days: days,
+    price_bdt: priceBdt,
+    price: priceBdt,
+    description: desc,
+    desc,
+  };
+}
+
+function ensureStoreRealtimeSubscription() {
+  if (storeSyncRequested) return;
+  storeSyncRequested = true;
+  subscribeStoreCatalog(({ packages, payment_numbers }) => {
+    let changed = false;
+    if (Array.isArray(packages) && packages.length > 0) {
+      appState.storePackages = packages.map(normalizePkg);
+      appState.storeLoading = false;
+      changed = true;
+    }
+    if (payment_numbers !== undefined && payment_numbers) {
+      appState.paymentNumbers = payment_numbers;
+      changed = true;
+    }
+    if (changed && appState.activeModule === 'shop') {
+      const visible = getFilteredPackages();
+      if (
+        visible.length > 0 &&
+        (!appState.selectedPackage || !visible.some((p) => p.id === appState.selectedPackage.id))
+      ) {
+        appState.selectedPackage = visible[0];
+      }
+      renderShop();
+    }
+  })
+    .then((unsub) => {
+      storeUnsubscribe = unsub;
+    })
+    .catch(() => {
+      storeSyncRequested = false;
+    });
+}
 
 function isVipPackage(pkg) {
   if (!pkg) return false;
   const type = String(pkg.type || pkg.category || '').toLowerCase();
   if (type === 'vip') return true;
   if (type === 'coins' || type === 'coin') return false;
-  return Boolean(pkg.days || pkg.duration_days) || String(pkg.name || pkg.title || '').toLowerCase().includes('vip');
+  return (
+    Boolean(pkg.vip_days || pkg.days || pkg.duration_days) ||
+    String(pkg.label || pkg.name || pkg.title || '').toLowerCase().includes('vip')
+  );
 }
 
 function getFilteredPackages() {
@@ -51,8 +110,8 @@ function updateCheckoutSummary() {
     if (modalPackEl) modalPackEl.textContent = '';
     return;
   }
-  const priceLabel = pkg.price_bdt ?? pkg.price ?? 0;
-  const title = pkg.name || pkg.title || 'Package';
+  const priceLabel = pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0;
+  const title = pkg.label || pkg.name || pkg.title || 'Package';
   const text = `Selected: ${title} (${priceLabel} BDT) — Send Money and enter TrxID.`;
   if (summaryEl) summaryEl.textContent = text;
   if (modalPackEl) modalPackEl.textContent = text;
@@ -242,19 +301,20 @@ export function renderShop(errorMsg = '') {
       const info = document.createElement('div');
       const title = document.createElement('h3');
       title.className = 'pack-title';
-      title.textContent = pkg.name || pkg.title || 'Package';
+      title.textContent = pkg.label || pkg.name || pkg.title || 'Package';
 
       const reward = document.createElement('p');
       reward.className = 'pack-reward tabular-nums';
+      const vipDays = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
       reward.textContent = pkg.coins
         ? `${Number(pkg.coins).toLocaleString()} Coins`
-        : pkg.days || pkg.duration_days
-          ? `${pkg.days || pkg.duration_days} Days VIP`
+        : vipDays > 0
+          ? `${vipDays} Days VIP`
           : '';
 
       const desc = document.createElement('p');
       desc.className = 'pack-benefit';
-      desc.textContent = pkg.description || '';
+      desc.textContent = pkg.desc || pkg.description || '';
 
       info.append(title, reward, desc);
 
@@ -263,7 +323,7 @@ export function renderShop(errorMsg = '') {
 
       const price = document.createElement('span');
       price.className = 'pack-price tabular-nums';
-      price.textContent = `${pkg.price_bdt ?? pkg.price ?? 0} BDT`;
+      price.textContent = `${pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0} BDT`;
 
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -292,9 +352,11 @@ export async function loadShopData() {
 
   try {
     const res = await fetchStoreData(getEffectiveUid());
+    appState.storeSource = res.source || 'api';
     appState.storePackages = Array.isArray(res.packages) ? res.packages : [];
     appState.paymentNumbers = res.payment_numbers || null;
     appState.storeOrders = Array.isArray(res.orders) ? res.orders : [];
+    ensureStoreRealtimeSubscription();
 
     const visible = getFilteredPackages();
     if (
@@ -371,15 +433,21 @@ async function handleOrderSubmit(e) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    const pkgTitle = pkg.label || pkg.name || pkg.title || pkg.id;
+    const pkgDays = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
+    const pkgPrice = Number(pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0);
     const res = await submitStoreOrder({
       user_id: getEffectiveUid(),
       uid: getEffectiveUid(),
       web_uid: appState.webUid,
       package_id: pkg.id,
-      package_name: pkg.name || pkg.title,
+      package_label: pkgTitle,
+      package_name: pkgTitle,
       coins: pkg.coins || 0,
-      days: pkg.days || pkg.duration_days || 0,
-      price_bdt: pkg.price_bdt ?? pkg.price ?? 0,
+      days: pkgDays,
+      vip_days: pkgDays,
+      price_bdt: pkgPrice,
+      amount: pkgPrice,
       method,
       sender_phone: senderPhone,
       trx_id: trxId,
@@ -414,4 +482,10 @@ export function initShop() {
 
   document.getElementById('open-checkout-modal-btn')?.addEventListener('click', openCheckoutModal);
   document.getElementById('recharge-form')?.addEventListener('submit', handleOrderSubmit);
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', () => {
+      if (typeof storeUnsubscribe === 'function') storeUnsubscribe();
+    });
+  }
 }

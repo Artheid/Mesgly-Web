@@ -2,6 +2,7 @@ import {
   appState,
   getEffectiveUid,
   getSecretLink,
+  isAdminSession,
   notifyStateChange,
   showToast,
 } from './config.js';
@@ -55,7 +56,11 @@ export function renderAuthView() {
 
   const webUidEl = document.getElementById('settings-web-uid');
   const linkCodeEl = document.getElementById('settings-secret-link');
+  const displayNameEl = document.getElementById('settings-display-name');
+  const userAgeEl = document.getElementById('settings-user-age');
 
+  if (displayNameEl) displayNameEl.textContent = s?.name || 'Mesgly User';
+  if (userAgeEl) userAgeEl.textContent = s?.age ? String(s.age) : '—';
   if (webUidEl) webUidEl.textContent = appState.webUid || s?.user_id || s?.web_uid || '—';
   if (linkCodeEl) linkCodeEl.textContent = getSecretLink() || '—';
 
@@ -169,7 +174,10 @@ async function handleVerifyOtpSubmit(e, onMergedCallback) {
         user.id ||
         authState.pendingTelegramId
     );
-    const isAdmin = Boolean(res.is_admin === true || user.is_admin === true);
+    const resolvedUsername = String(
+      user.username || (authState.pendingTelegramId.startsWith('@') ? authState.pendingTelegramId.slice(1) : '')
+    );
+    const serverAdmin = Boolean(res.is_admin === true || user.is_admin === true);
     const resolvedUserId = String(res.user_id || user.user_id || appState.webUid || resolvedUid);
 
     const verifiedSession = {
@@ -178,9 +186,9 @@ async function handleVerifyOtpSubmit(e, onMergedCallback) {
       web_uid: appState.webUid || resolvedUserId,
       auth_token: res.auth_token || appState.authToken || appState.session?.auth_token || '',
       is_connected: true,
-      is_admin: isAdmin,
+      is_admin: serverAdmin,
       telegram_uid: resolvedUid,
-      username: user.username || '',
+      username: resolvedUsername,
       name: user.name || user.first_name || appState.session?.name || 'Telegram User',
       coins:
         typeof res.coins === 'number'
@@ -197,6 +205,8 @@ async function handleVerifyOtpSubmit(e, onMergedCallback) {
       is_vip: typeof user.is_vip === 'boolean' ? user.is_vip : Boolean(appState.session?.is_vip),
       last_spin_at: Number(user.last_spin ?? user.last_spin_at ?? appState.session?.last_spin_at ?? 0),
     };
+    const isAdmin = isAdminSession(verifiedSession);
+    verifiedSession.is_admin = isAdmin;
 
     saveSession(verifiedSession);
     authState.phase = 'request';

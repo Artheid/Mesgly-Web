@@ -3,6 +3,8 @@ import {
   CONFESSION_STARTER_PROMPTS,
   getEffectiveUid,
   getInitial,
+  isAdminSession,
+  isDefaultPlaceholderName,
   registerRouter,
   onStateChange,
   openModal,
@@ -17,7 +19,7 @@ import {
   fetchLeaderboards,
 } from './api.js';
 import { ensureWebSessionRegistered, syncLiveProfileFromBrain } from './state.js';
-import { initHome, renderHome, renderSpin } from './home.js';
+import { initHome, renderHome, renderSpin, maybePromptQuickProfile } from './home.js';
 import { initMessages, syncMessagesFromBrain, renderMessages } from './messages.js';
 import { initChat, focusChatInput, closeCommandSheet } from './chat.js';
 import { initShop, loadShopData } from './shop.js';
@@ -97,9 +99,10 @@ function toggleDrawer() {
 function renderShellState() {
   const s = appState.session;
   const webId = appState.webUid || s?.user_id || s?.web_uid || '—';
-  const displayName = s?.is_connected && s?.name ? s.name : `Web #${webId}`;
+  const hasRealName = Boolean(s?.name && !isDefaultPlaceholderName(s.name));
+  const displayName = hasRealName ? s.name : `Web #${webId}`;
   const subId = s?.is_connected && s?.telegram_uid ? `TG UID: ${s.telegram_uid}` : `Web ID: ${webId}`;
-  const initial = s?.is_connected ? getInitial(displayName) : 'M';
+  const initial = hasRealName ? getInitial(displayName) : 'M';
   const coinsVal = typeof s?.coins === 'number' ? String(s.coins) : appState.isRegistering ? '—' : '0';
 
   const headerCoins = document.getElementById('header-coins-value');
@@ -118,7 +121,7 @@ function renderShellState() {
   if (drawerId) drawerId.textContent = subId;
   if (verifiedBadge) verifiedBadge.hidden = !Boolean(s?.is_connected);
 
-  const isAdmin = Boolean(s?.is_connected && s?.is_admin === true);
+  const isAdmin = isAdminSession(s);
   const adminGroup = document.getElementById('drawer-admin-group');
   if (adminGroup) adminGroup.hidden = !isAdmin;
 
@@ -157,12 +160,15 @@ function renderLeaderboardView(errorMsg = '') {
   }
 
   const tab = appState.lbTab === 'rich' ? 'rich' : 'messages';
-  const rows = Array.isArray(appState.leaderboardData[tab]) ? appState.leaderboardData[tab] : [];
+  const rawRows = Array.isArray(appState.leaderboardData[tab]) ? appState.leaderboardData[tab] : [];
+  const rows = rawRows.filter(
+    (entry) => !isDefaultPlaceholderName(entry.name || entry.username) || Boolean(entry.username)
+  );
 
   if (rows.length === 0) {
     const p = document.createElement('p');
     p.className = 'panel-subtitle';
-    p.textContent = 'No live ranking entries available right now.';
+    p.textContent = 'No named ranking entries available right now.';
     container.appendChild(p);
     return;
   }
@@ -233,7 +239,7 @@ async function loadLeaderboardsData() {
 
 export function switchModule(moduleId) {
   let target = MODULE_META[moduleId] ? moduleId : 'home';
-  if (target === 'admin' && !(appState.session?.is_connected && appState.session?.is_admin === true)) {
+  if (target === 'admin' && !isAdminSession(appState.session)) {
     target = 'home';
   }
   appState.activeModule = target;
@@ -499,12 +505,35 @@ async function initConfessionMode(targetUser) {
 /* ============================================================
    MODE 2: CLEAN TELEGRAM WEB WORKSPACE
    ============================================================ */
+let workspaceSyncInFlight = false;
+let realtimeSyncStarted = false;
+
 async function syncFullWorkspace() {
-  await Promise.allSettled([
-    syncLiveProfileFromBrain(),
-    syncMessagesFromBrain(),
-  ]);
-  renderShellState();
+  if (workspaceSyncInFlight) return;
+  workspaceSyncInFlight = true;
+  try {
+    await Promise.allSettled([
+      syncLiveProfileFromBrain(),
+      syncMessagesFromBrain(),
+    ]);
+    renderShellState();
+  } finally {
+    workspaceSyncInFlight = false;
+  }
+}
+
+function startRealtimeWorkspaceSync() {
+  if (realtimeSyncStarted) return;
+  realtimeSyncStarted = true;
+  window.addEventListener('focus', () => {
+    if (getEffectiveUid()) syncFullWorkspace();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && getEffectiveUid()) syncFullWorkspace();
+  });
+  window.setInterval(() => {
+    if (!document.hidden && getEffectiveUid()) syncFullWorkspace();
+  }, 20000);
 }
 
 async function initDashboardMode() {
@@ -559,6 +588,8 @@ async function initDashboardMode() {
   renderShellState();
   await ensureWebSessionRegistered();
   renderShellState();
+  maybePromptQuickProfile();
+  startRealtimeWorkspaceSync();
 
   if (getEffectiveUid()) {
     syncFullWorkspace();

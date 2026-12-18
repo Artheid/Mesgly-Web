@@ -173,6 +173,30 @@ export async function sendMessageReply(uid, messageId, replyText) {
   }
 }
 
+function normalizeStorePackage(pkg) {
+  if (!pkg || typeof pkg !== 'object') return pkg;
+  const days = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
+  const type =
+    String(pkg.type || pkg.category || '').toLowerCase() === 'vip' || days > 0 ? 'vip' : 'coins';
+  const priceBdt = Number(pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0);
+  const title = pkg.label || pkg.name || pkg.title || 'Package';
+  const desc = pkg.desc || pkg.description || '';
+  return {
+    ...pkg,
+    id: String(pkg.id || ''),
+    name: title,
+    label: title,
+    type,
+    coins: Number(pkg.coins || 0),
+    days,
+    vip_days: days,
+    price_bdt: priceBdt,
+    price: priceBdt,
+    description: desc,
+    desc,
+  };
+}
+
 export async function fetchStoreData(uid) {
   let cfg = {};
   let usedFirestoreFallback = false;
@@ -196,11 +220,11 @@ export async function fetchStoreData(uid) {
     }
   }
 
-  let packages = [];
+  let rawPackages = [];
   if (Array.isArray(cfg.packages)) {
-    packages = cfg.packages;
+    rawPackages = cfg.packages;
   } else if (Array.isArray(cfg.items)) {
-    packages = cfg.items;
+    rawPackages = cfg.items;
   } else {
     const coinsList = Array.isArray(cfg.coin_packs)
       ? cfg.coin_packs.map((p) => ({ ...p, type: 'coins' }))
@@ -208,10 +232,11 @@ export async function fetchStoreData(uid) {
     const vipList = Array.isArray(cfg.vip_passes)
       ? cfg.vip_passes.map((p) => ({ ...p, type: 'vip' }))
       : [];
-    packages = [...coinsList, ...vipList];
+    rawPackages = [...coinsList, ...vipList];
   }
+  const packages = rawPackages.map(normalizeStorePackage);
 
-  const rawNums = cfg.payment_numbers || cfg.numbers || cfg.payments || null;
+  const rawNums = cfg.payment || cfg.payment_numbers || cfg.numbers || cfg.payments || null;
   const bkash = rawNums?.bkash || cfg.bkash || cfg.bkash_number || cfg.BKASH_NUMBER || '';
   const nagad = rawNums?.nagad || cfg.nagad || cfg.nagad_number || cfg.NAGAD_NUMBER || '';
 
@@ -346,37 +371,150 @@ export function fetchAdminOverview(adminUid) {
   });
 }
 
-export function resolveAdminOrder(adminUid, orderId, decision) {
-  return apiRequest('/api/admin/order', {
-    method: 'POST',
-    body: JSON.stringify({ admin_uid: adminUid, order_id: orderId, decision }),
+export async function resolveAdminOrder(adminUid, orderId, decision) {
+  const action = decision === 'approve' ? 'approve' : 'reject';
+  const body = JSON.stringify({
+    admin_uid: adminUid,
+    order_id: orderId,
+    orderId,
+    decision,
+    auth_token: appState.authToken || undefined,
   });
+  try {
+    return await apiRequest(`/api/admin/order/${action}`, { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/admin/order', { method: 'POST', body });
+  }
 }
 
-export function adjustAdminUserCoins(adminUid, targetUid, delta) {
-  return apiRequest('/api/admin/coins', {
-    method: 'POST',
-    body: JSON.stringify({ admin_uid: adminUid, uid: targetUid, delta }),
+export async function adjustAdminUserCoins(adminUid, targetUid, delta) {
+  const action = delta >= 0 ? 'give' : 'take';
+  const body = JSON.stringify({
+    admin_uid: adminUid,
+    uid: targetUid,
+    user_id: targetUid,
+    amount: Math.abs(delta),
+    delta,
+    auth_token: appState.authToken || undefined,
   });
+  try {
+    return await apiRequest(`/api/admin/coins/${action}`, { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/admin/coins', { method: 'POST', body });
+  }
 }
 
 export function toggleAdminUserBan(adminUid, targetUid, banned) {
   return apiRequest('/api/admin/ban', {
     method: 'POST',
-    body: JSON.stringify({ admin_uid: adminUid, uid: targetUid, banned }),
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      uid: targetUid,
+      user_id: targetUid,
+      banned,
+      auth_token: appState.authToken || undefined,
+    }),
   });
 }
 
 export function toggleAdminUserVip(adminUid, targetUid, vip) {
   return apiRequest('/api/admin/vip', {
     method: 'POST',
-    body: JSON.stringify({ admin_uid: adminUid, uid: targetUid, is_vip: vip }),
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      uid: targetUid,
+      user_id: targetUid,
+      is_vip: vip,
+      auth_token: appState.authToken || undefined,
+    }),
   });
 }
 
 export function updateAdminSettings(adminUid, settings) {
   return apiRequest('/api/admin/settings', {
     method: 'POST',
-    body: JSON.stringify({ admin_uid: adminUid, ...settings }),
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      auth_token: appState.authToken || undefined,
+      ...settings,
+    }),
+  });
+}
+
+export function syncTelegramMiniAppSession(initData, tgUser) {
+  return apiRequest('/api/auth/telegram-webapp', {
+    method: 'POST',
+    body: JSON.stringify({
+      init_data: initData || '',
+      initData: initData || '',
+      telegram_id: tgUser?.id ? String(tgUser.id) : '',
+      username: tgUser?.username || '',
+      first_name: tgUser?.first_name || '',
+      last_name: tgUser?.last_name || '',
+    }),
+  });
+}
+
+export function updateWebProfile(uid, { name, age } = {}) {
+  return apiRequest('/api/web/profile', {
+    method: 'POST',
+    body: JSON.stringify({
+      user_id: uid,
+      uid,
+      auth_token: appState.authToken || undefined,
+      name,
+      age: age || undefined,
+    }),
+  });
+}
+
+export function saveAdminPackage(adminUid, pkg) {
+  const days = Number(pkg.vip_days ?? pkg.days ?? 0);
+  const priceBdt = Number(pkg.price ?? pkg.price_bdt ?? 0);
+  const title = pkg.label || pkg.name || '';
+  const desc = pkg.desc || pkg.description || '';
+  return apiRequest('/api/admin/packages', {
+    method: 'POST',
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      auth_token: appState.authToken || undefined,
+      package: {
+        ...pkg,
+        name: title,
+        label: title,
+        type: pkg.type === 'vip' ? 'vip' : 'coin',
+        days,
+        vip_days: days,
+        price_bdt: priceBdt,
+        price: priceBdt,
+        amount: priceBdt,
+        description: desc,
+        desc,
+      },
+    }),
+  });
+}
+
+export function saveAdminStoreNumbers(adminUid, { bkash, nagad }) {
+  return apiRequest('/api/admin/store-config', {
+    method: 'POST',
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      auth_token: appState.authToken || undefined,
+      bkash,
+      nagad,
+    }),
+  });
+}
+
+export function cleanupUnnamedUsers(adminUid) {
+  return apiRequest('/api/admin/cleanup-unnamed', {
+    method: 'POST',
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      auth_token: appState.authToken || undefined,
+    }),
   });
 }
