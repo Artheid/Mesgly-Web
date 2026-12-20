@@ -5,6 +5,7 @@ import {
   SUPPORT_URL,
   getEffectiveUid,
   getSecretLink,
+  isDefaultPlaceholderName,
   formatChatTimestamp,
   navigateTo,
   copyText,
@@ -15,16 +16,26 @@ import {
   sendWebhookEvent,
   fetchLiveProfile,
   executeDailySpin,
+  updateWebProfile,
 } from './api.js';
 import { saveSession, syncLiveProfileFromBrain } from './state.js';
 
 let initialized = false;
 let isSending = false;
+let pendingProfileUpdate = false;
 
 function scrollChatToBottom() {
   const feed = document.getElementById('chat-feed');
   if (!feed) return;
   feed.scrollTop = feed.scrollHeight;
+}
+
+function fillChatInput(text) {
+  const input = document.getElementById('chat-input');
+  if (!input || !text) return;
+  input.value = text;
+  input.focus();
+  input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function appendChatMessage(sender, text, inlineRows = []) {
@@ -74,6 +85,8 @@ function appendChatMessage(sender, text, inlineRows = []) {
           b.addEventListener('click', () => {
             if (typeof btnSpec.onClick === 'function') {
               btnSpec.onClick();
+            } else if (btnSpec.fill) {
+              fillChatInput(btnSpec.fill);
             } else if (btnSpec.command) {
               dispatchChatInput(btnSpec.command);
             }
@@ -117,6 +130,12 @@ function mapSingleButton(btn) {
       onClick: () => navigateTo(btn.navigate || btn.module),
     };
   }
+  if (btn.fill || btn.autofill) {
+    return {
+      label: btn.text || btn.label || 'Fill',
+      fill: btn.fill || btn.autofill,
+    };
+  }
   if (btn.copy) {
     return {
       label: btn.text || btn.label || 'Copy',
@@ -139,9 +158,118 @@ function mapBrainInlineButtons(rawButtons) {
   });
 }
 
-async function resolveCommandLive(rawText) {
-  const cmd = rawText.trim().toLowerCase();
+function parseProfileUpdateInput(rawArgs) {
+  const trimmed = String(rawArgs || '').trim();
+  if (!trimmed) return { error: 'Provide a name (min 2 chars), optionally followed by age.' };
+
+  let namePart = trimmed;
+  let ageVal = null;
+
+  if (trimmed.includes(',')) {
+    const parts = trimmed.split(',').map((p) => p.trim());
+    namePart = parts[0] || '';
+    if (parts[1]) {
+      const parsed = Number(parts[1]);
+      if (!Number.isInteger(parsed) || parsed < 10 || parsed > 120) {
+        return { error: 'Age must be a whole number between 10 and 120.' };
+      }
+      ageVal = parsed;
+    }
+  } else {
+    const trailingNum = trimmed.match(/^(.*?)\s+(\d{2,3})$/);
+    if (trailingNum) {
+      const parsed = Number(trailingNum[2]);
+      if (parsed >= 10 && parsed <= 120) {
+        namePart = trailingNum[1].trim();
+        ageVal = parsed;
+      }
+    }
+  }
+
+  if (namePart.length < 2 || isDefaultPlaceholderName(namePart)) {
+    return { error: 'Name must be at least 2 characters.' };
+  }
+
+  return { name: namePart, age: ageVal };
+}
+
+async function applyChatProfileUpdate(rawArgs) {
   const uid = getEffectiveUid();
+  if (!uid || !appState.session) {
+    appendChatMessage('bot', 'Create your profile on Home first to get your 8-digit Web ID.', [
+      [{ label: 'Go to Home', onClick: () => navigateTo('home') }],
+    ]);
+    return;
+  }
+
+  const parsed = parseProfileUpdateInput(rawArgs);
+  if (parsed.error) {
+    appendChatMessage('bot', `${parsed.error}\nExample: /profile Rafi, 20`, [
+      [{ label: '✍️ Try "/profile "', fill: '/profile ' }],
+    ]);
+    return;
+  }
+
+  pendingProfileUpdate = false;
+  try {
+    const res = await updateWebProfile(uid, {
+      name: parsed.name,
+      age: parsed.age || undefined,
+    });
+    const updatedUser = res?.user || res || {};
+    const finalName = updatedUser.name || parsed.name;
+    const finalAge = typeof updatedUser.age === 'number' ? updatedUser.age : parsed.age;
+
+    saveSession({
+      ...appState.session,
+      name: finalName,
+      age: finalAge ?? appState.session.age ?? null,
+      profile_completed: true,
+    });
+
+    const ageStr = finalAge ? `\nAge: ${finalAge}` : '';
+    appendChatMessage('bot', `Profile updated!\nName: ${finalName}${ageStr}`, [
+      [{ label: 'Home Dashboard', onClick: () => navigateTo('home') }],
+    ]);
+  } catch (err) {
+    showToast(err.message || 'Failed to update profile.', true);
+    appendChatMessage('bot', `Could not update profile: ${err.message}`);
+  }
+}
+
+async function resolveCommandLive(rawText) {
+  const trimmed = rawText.trim();
+  const cmd = trimmed.toLowerCase();
+  const uid = getEffectiveUid();
+
+  // Dedicated /profile command flow (only place Name & Age can be changed after onboarding)
+  if (cmd === '/profile' || cmd.startsWith('/profile ')) {
+    const args = trimmed.slice('/profile'.length).trim();
+    if (!args) {
+      pendingProfileUpdate = true;
+      const curName = appState.session?.name || 'Not set';
+      const curAge = appState.session?.age ? String(appState.session.age) : 'Not set';
+      appendChatMessage(
+        'bot',
+        `Current Profile:\nName: ${curName}\nAge: ${curAge}\n\nSend your new Name and optional Age now (e.g. Rafi, 20 or Tania):`,
+        [
+          [
+            { label: '✍️ Fill "/profile Name, 20"', fill: '/profile ' },
+            { label: 'Cancel', onClick: () => { pendingProfileUpdate = false; appendChatMessage('bot', 'Profile edit cancelled.'); } },
+          ],
+        ]
+      );
+      return;
+    }
+    await applyChatProfileUpdate(args);
+    return;
+  }
+
+  if (pendingProfileUpdate && !trimmed.startsWith('/')) {
+    await applyChatProfileUpdate(trimmed);
+    return;
+  }
+  pendingProfileUpdate = false;
 
   sendWebhookEvent(rawText, { command: cmd }).catch(() => {});
 
@@ -271,7 +399,7 @@ async function resolveCommandLive(rawText) {
     if (cmd === '/help') {
       appendChatMessage(
         'bot',
-        'Available Commands:\n/start — Start bot & get link\n/link — Get your secret link\n/wallet — Check coins & recharge\n/spin — Daily 0-500 Lucky Spin\n/help — Rules & Official Support',
+        'Available Commands:\n/start — Start bot & get link\n/link — Get your secret link\n/profile — Update your Name & Age\n/wallet — Check coins & recharge\n/spin — Daily 0-500 Lucky Spin\n/help — Rules & Official Support',
         [
           [
             { label: 'Official Support', href: SUPPORT_URL },
@@ -287,7 +415,7 @@ async function resolveCommandLive(rawText) {
     appendChatMessage(
       'bot',
       isMissingChat
-        ? 'Message sent to @MesglyBot. Try /start, /link, /help or open Telegram.'
+        ? 'Message sent to @MesglyBot. Try /start, /link, /profile, /help or open Telegram.'
         : `Could not process message: ${err.message}`,
       [
         [
@@ -385,15 +513,15 @@ export function initChat() {
     initialized = true;
     appendChatMessage(
       'bot',
-      'Welcome to @MesglyBot.\nTap the [/] button below or type a command.',
+      'Welcome to @MesglyBot.\nTap [/] below or choose a quick command.',
       [
         [
           { label: '/start', command: '/start' },
-          { label: '/link', command: '/link' },
+          { label: '/profile', command: '/profile' },
         ],
         [
           { label: '/wallet', command: '/wallet' },
-          { label: 'Open Telegram', href: BOT_URL },
+          { label: '✍️ Fill /profile', fill: '/profile ' },
         ],
       ]
     );

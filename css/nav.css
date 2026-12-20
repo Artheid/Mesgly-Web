@@ -393,7 +393,7 @@
 .drawer-footer {
   padding: 12px 14px;
   border-top: 1px solid var(--tg-border);
-  background: rgba(14, 22, 33, 0.55);
+  background: #0b0b0e;
   display: flex;
   flex-direction: column;
   gap: 6px;

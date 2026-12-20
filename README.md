@@ -14,22 +14,23 @@ Clean, minimalist frontend client for the **Mesgly** anonymous messaging platfor
 Mesgly-Web/
 ├── index.html          # Semantic HTML5 shell, fixed topbar, sliding drawer & send card (?u=)
 ├── css/
-│   ├── main.css        # Telegram/Material dark palette, smooth vertical scroll, zero overflow
+│   ├── main.css        # Google Flow deep OLED dark palette (#0b0b0e), grid utilities & zero overflow
 │   ├── nav.css         # Top bar, sliding drawer menu, verified badge & drawer footer
-│   ├── cards.css       # Dashboard cards, 6-box OTP grid, store, admin & modals
+│   ├── cards.css       # Hero horizontal card reel, 1-tap prompt chips, store, admin & modals
 │   └── chat.css        # Edge-to-edge Telegram Web chat canvas, bubbles & [/] command sheet
 ├── js/
 │   ├── config.js               # Silent internal API constant, constants & shared state
-│   ├── firebase.js             # Firestore SDK initialization, testConnection & catalog fallback
-│   ├── api.js                  # Live CORS-safe fetch engine with Firestore store fallback
-│   ├── state.js                # 8-digit numeric Web ID session & localStorage cache
-│   ├── nav.js                  # View router, drawer toggle & confession sender (?u=)
-│   ├── home.js                 # Live dashboard stats, 1-click secret link copy & Lucky Spin
-│   ├── messages.js             # Anonymous inbox, sender clue unlocker & paid replies
-│   ├── chat.js                 # Pure Telegram Web bot chat & [/] command bottom sheet
+│   ├── firebase.js             # Firestore SDK initialization & catalog fallback
+│   ├── api.js                  # Live CORS-safe fetch engine
+│   ├── state.js                # Onboarding-gated 8-digit Web ID, TMA auto-login & localStorage persistence
+│   ├── nav.js                  # View router, drawer toggle & 1-tap autofill confession sender (?u=)
+│   ├── home.js                 # Hero Horizontal Card Reel spinner, live countdown & onboarding flow
+│   ├── messages.js             # Anonymous inbox, sender clue unlocker & 1-tap starter replies
+│   ├── chat.js                 # Pure Telegram Web bot chat, [/] sheet & /profile Name/Age editor
 │   ├── shop.js                 # Live Coin/VIP packages, live payment numbers & TrxID orders
+│   ├── adsgram.js              # Opt-in Telegram Mini App rewarded video ads & cooldown timer
 │   ├── auth.js                 # 2-step Telegram OTP handshake & admin unlock
-│   └── admin.js                # Gated Master Admin Panel (users, custom coin modal, toggles, orders)
+│   └── admin.js                # Master Admin Panel with 1-click Delete/Ban/Unban/Coins controls
 ├── firebase-applet-config.json # Provisioned Firebase project & Firestore database config
 ├── firebase-blueprint.json     # Firestore entities and collection schema blueprint
 ├── firestore.rules             # Hardened Firestore security rules

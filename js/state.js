@@ -10,6 +10,7 @@ import {
   fetchLiveProfile,
   registerWebSession,
   syncTelegramMiniAppSession,
+  updateWebProfile,
 } from './api.js';
 
 const IDB_NAME = 'mesgly_session_db';
@@ -219,25 +220,38 @@ async function resolveTelegramMiniAppSession(miniCtx) {
 }
 
 export async function ensureWebSessionRegistered() {
-  // Priority 1: If opened inside Telegram Bot Mini App, always bind to Telegram account directly (never create duplicate web ID)
+  // Priority 1: Telegram Mini App always binds to Telegram user directly
   const miniCtx = getTelegramWebAppContext();
   if (miniCtx) {
+    appState.needsOnboarding = false;
     return resolveTelegramMiniAppSession(miniCtx);
   }
 
-  // Priority 2: Recover from localStorage or IndexedDB backup on same device to avoid duplicate IDs
+  // Priority 2: Recover existing persistent session from localStorage or IndexedDB
   const existing = readStoredSession() || (await readIdbSession());
   if (existing) {
+    appState.needsOnboarding = false;
     saveSession(existing);
     return existing;
   }
+
+  // Priority 3: Do NOT register phantom accounts on bare page loads; wait for Name onboarding
+  appState.isRegistering = false;
+  appState.needsOnboarding = true;
+  notifyStateChange();
+  return null;
+}
+
+export async function completeOnboardingRegistration({ name, age } = {}) {
+  const cleanName = String(name || '').trim();
+  const numericAge = age !== undefined && age !== null && age !== '' ? Number(age) : null;
 
   appState.isRegistering = true;
   appState.registrationError = '';
   notifyStateChange();
 
   try {
-    const res = await registerWebSession();
+    const res = await registerWebSession({ name: cleanName, age: numericAge });
     const u = res.user || {};
     const uid = String(res.user_id || u.user_id || '');
     const token = String(res.auth_token || '');
@@ -245,11 +259,29 @@ export async function ensureWebSessionRegistered() {
       throw new Error('Registration did not return a valid user_id and auth_token.');
     }
 
+    let finalName = cleanName;
+    let finalAge = numericAge;
+
+    // Ensure backend profile reflects submitted Name & Age even if /register uses defaults
+    appState.authToken = token;
+    try {
+      const profRes = await updateWebProfile(uid, {
+        name: cleanName,
+        age: numericAge || undefined,
+      });
+      const updatedUser = profRes?.user || profRes || {};
+      if (updatedUser.name) finalName = String(updatedUser.name);
+      if (typeof updatedUser.age === 'number') finalAge = updatedUser.age;
+    } catch {
+      // Keep user-supplied name & age locally if profile endpoint temporarily fails
+    }
+
     const sessionPayload = {
       user_id: uid,
       web_uid: uid,
       auth_token: token,
-      name: u.name || 'Mesgly User',
+      name: finalName || u.name || 'Mesgly User',
+      age: finalAge ?? (typeof u.age === 'number' ? u.age : null),
       username: u.username || '',
       coins: typeof res.coins === 'number' ? res.coins : typeof u.coins === 'number' ? u.coins : 10,
       message_count: Number(u.total_received ?? u.messages_received ?? 0),
@@ -259,10 +291,11 @@ export async function ensureWebSessionRegistered() {
       is_connected: Boolean(u.is_connected),
       telegram_uid: u.telegram_id ? String(u.telegram_id) : null,
       is_admin: Boolean(res.is_admin === true || u.is_admin === true),
-      profile_completed: false,
+      profile_completed: true,
     };
 
     appState.isRegistering = false;
+    appState.needsOnboarding = false;
     appState.profileData = u;
     saveSession(sessionPayload);
     return sessionPayload;
@@ -270,7 +303,7 @@ export async function ensureWebSessionRegistered() {
     appState.isRegistering = false;
     appState.registrationError = err.message || 'Unable to register web session.';
     notifyStateChange();
-    return null;
+    throw err;
   }
 }
 

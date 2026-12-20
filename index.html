@@ -25,12 +25,12 @@
       content="Anonymous confessions and secret messages powered by MesglyBot & Artheid Studio."
     />
 
-    <meta name="theme-color" content="#0e1621" />
+    <meta name="theme-color" content="#0b0b0e" />
 
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230e1621'/%3E%3Cpath d='M16 22c0-4.4 3.6-8 8-8h16c4.4 0 8 3.6 8 8v12c0 4.4-3.6 8-8 8H28l-10 7v-7.5c-1.2-1.4-2-3.2-2-5.2V22z' fill='%233390ec'/%3E%3Ccircle cx='26' cy='28' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='34' cy='28' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='42' cy='28' r='2.5' fill='%23ffffff'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0b0e'/%3E%3Cpath d='M16 22c0-4.4 3.6-8 8-8h16c4.4 0 8 3.6 8 8v12c0 4.4-3.6 8-8 8H28l-10 7v-7.5c-1.2-1.4-2-3.2-2-5.2V22z' fill='%233390ec'/%3E%3Ccircle cx='26' cy='28' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='34' cy='28' r='2.5' fill='%23ffffff'/%3E%3Ccircle cx='42' cy='28' r='2.5' fill='%23ffffff'/%3E%3C/svg%3E"
     />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -95,7 +95,7 @@
             <p id="conf-error-text" class="state-desc">
               This secret link is invalid or inactive.
             </p>
-            <div class="stack-actions">
+            <div class="btn-grid-2">
               <a href="./" class="btn-primary">Return Home</a>
               <button type="button" id="conf-retry-btn" class="btn-secondary">Try Again</button>
             </div>
@@ -117,12 +117,12 @@
             <form id="conf-form" class="form-stack" novalidate>
               <div class="composer-box">
                 <div class="prompt-header">
-                  <p id="conf-prompt-text" class="prompt-question" hidden></p>
+                  <p id="conf-prompt-text" class="prompt-question" title="Tap to auto-fill" hidden></p>
                   <button
                     type="button"
                     id="conf-dice-btn"
                     class="dice-btn"
-                    aria-label="Shuffle starter prompt"
+                    aria-label="Shuffle and fill starter prompt"
                   >
                     <svg class="svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="3" y="3" width="18" height="18" rx="4" />
@@ -137,6 +137,8 @@
                 </div>
 
                 <div id="conf-prompt-sep" class="hairline-sep" aria-hidden="true" hidden></div>
+
+                <div id="conf-prompt-chips" class="prompt-chips-scroll" aria-label="1-tap starter prompts" style="margin-bottom: 10px"></div>
 
                 <label for="conf-message" class="sr-only">Write your anonymous message</label>
                 <textarea
@@ -218,12 +220,12 @@
             <p class="state-desc">
               Your anonymous message was delivered directly.
             </p>
-            <div class="stack-actions">
+            <div class="btn-grid-2">
               <a href="./" class="btn-primary btn-wrap">
-                Get your own secret link
+                Get your own link
               </a>
               <button type="button" id="conf-another-btn" class="btn-secondary">
-                Send Another Message
+                Send Another
               </button>
             </div>
           </div>
@@ -426,7 +428,7 @@
             </button>
           </div>
           <p class="drawer-footer-copy">
-            Powered by MesglyBot | © 2026 Artheid Studio
+            Powered by MesglyBot | Copyright &copy; 2026 Artheid Studio. All rights reserved.
           </p>
         </div>
       </aside>
@@ -446,12 +448,15 @@
           <section id="module-home" class="module-view">
             <div id="home-profile-strip" class="console-card home-profile-strip">
               <div class="home-profile-meta">
-                <strong id="home-profile-greeting">Mesgly User</strong>
-                <span id="home-profile-sub">Set your Name &amp; Age so friends recognize your link.</span>
+                <strong id="home-profile-greeting">Welcome to Mesgly</strong>
+                <span id="home-profile-sub">Enter your Name to create your personal 8-digit secret link.</span>
               </div>
-              <button type="button" id="open-quick-profile-btn" class="btn-tonal btn-sm">
-                Edit Name &amp; Age
+              <button type="button" id="home-create-account-btn" class="btn-primary btn-inline btn-sm" hidden>
+                Set Name &amp; Start
               </button>
+              <span id="home-profile-lock-note" class="metric-sub" hidden>
+                Edit Name &amp; Age via <code class="mono-code">/profile</code> in Chat
+              </span>
             </div>
 
             <div class="stats-grid">
@@ -545,23 +550,20 @@
                 </div>
               </div>
 
-              <div class="spin-stage">
-                <div class="spin-wheel-wrap">
-                  <svg class="spin-pointer" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 19L4 6h16l-8 13z" />
-                  </svg>
-                  <div id="home-spin-wheel" class="spin-wheel">
-                    <span class="wheel-center">0–500</span>
-                  </div>
+              <div class="reel-hero-stage">
+                <div id="home-reel-viewport" class="reel-viewport">
+                  <div class="reel-indicator" aria-hidden="true">🔻</div>
+                  <div class="reel-center-line" aria-hidden="true"></div>
+                  <div id="home-reel-track" class="reel-track"></div>
                 </div>
 
-                <div class="spin-controls">
+                <div class="reel-controls-col">
+                  <button type="button" id="home-spin-btn" class="btn-primary spin-hero-btn">
+                    <span>🎡 SPIN NOW</span>
+                  </button>
                   <p id="home-spin-status" class="spin-status">
                     Win 0–500 Coins every 24 hours.
                   </p>
-                  <button type="button" id="home-spin-btn" class="btn-primary btn-inline">
-                    <span>Spin Now</span>
-                  </button>
                 </div>
               </div>
             </div>
@@ -716,23 +718,20 @@
                 </div>
               </div>
 
-              <div class="spin-stage">
-                <div class="spin-wheel-wrap">
-                  <svg class="spin-pointer" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 19L4 6h16l-8 13z" />
-                  </svg>
-                  <div id="spin-wheel" class="spin-wheel">
-                    <span class="wheel-center">0–500</span>
-                  </div>
+              <div class="reel-hero-stage">
+                <div id="spin-reel-viewport" class="reel-viewport">
+                  <div class="reel-indicator" aria-hidden="true">🔻</div>
+                  <div class="reel-center-line" aria-hidden="true"></div>
+                  <div id="spin-reel-track" class="reel-track"></div>
                 </div>
 
-                <div class="spin-controls">
+                <div class="reel-controls-col">
+                  <button type="button" id="daily-spin-btn" class="btn-primary spin-hero-btn" disabled>
+                    <span>🎡 SPIN NOW</span>
+                  </button>
                   <p id="spin-status-text" class="spin-status">
                     Checking your 24-hour spin status...
                   </p>
-                  <button type="button" id="daily-spin-btn" class="btn-primary btn-inline" disabled>
-                    <span>Spin Now</span>
-                  </button>
                 </div>
               </div>
             </div>
@@ -779,11 +778,9 @@
                     <code id="settings-secret-link" class="allow-copy mono-code">—</code>
                   </div>
                 </div>
-                <div class="stack-actions" style="margin-top: 12px">
-                  <button type="button" id="settings-edit-profile-btn" class="btn-tonal btn-sm">
-                    Edit Name &amp; Age
-                  </button>
-                </div>
+                <p class="panel-subtitle" style="margin-top: 12px">
+                  Name &amp; Age updates are handled via <code class="mono-code">/profile</code> inside Mesgly Chatbot.
+                </p>
               </div>
 
               <!-- Connected Telegram State -->
@@ -937,7 +934,7 @@
                   <span>Hide unnamed Mesgly users</span>
                 </label>
                 <button type="button" id="admin-cleanup-unnamed-btn" class="btn-danger btn-sm">
-                  Cleanup Unnamed
+                  🧹 Clean Fake Users
                 </button>
               </div>
             </div>
@@ -1160,7 +1157,7 @@
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title">User Directory</h2>
-                  <p class="panel-subtitle">Adjust coins, toggle VIP, ban/unban, or inspect account records.</p>
+                  <p class="panel-subtitle">Tap any user card for 1-click Delete, Ban, Unban, and Coin controls.</p>
                 </div>
               </div>
               <div id="admin-users-grid" class="admin-users-grid"></div>
@@ -1237,6 +1234,7 @@
         </div>
         <p id="reply-context-preview" class="modal-desc"></p>
         <form id="reply-modal-form" class="form-stack" novalidate>
+          <div id="reply-starter-chips" class="prompt-chips-scroll" aria-label="1-tap quick replies"></div>
           <label for="reply-text-input" class="sr-only">Your reply</label>
           <textarea
             id="reply-text-input"
@@ -1303,11 +1301,11 @@
       </div>
     </div>
 
-    <!-- Quick Profile Modal (Name & Age) -->
+    <!-- First-Time Visit Onboarding Modal (Name & Age) -->
     <div id="modal-quick-profile" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="quick-profile-modal-title" hidden>
       <div class="tg-modal">
         <div class="modal-header-row">
-          <h2 id="quick-profile-modal-title" class="modal-title">Quick Profile Setup</h2>
+          <h2 id="quick-profile-modal-title" class="modal-title">Welcome to Mesgly</h2>
           <button type="button" class="icon-btn" data-close-modal="modal-quick-profile" aria-label="Close">
             <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
@@ -1316,12 +1314,12 @@
         </div>
 
         <p class="modal-desc">
-          Add your Name &amp; Age in 5 seconds so friends recognize your link instead of seeing "Mesgly Web".
+          Enter your Name (required, min 2 characters) and optional Age to activate your personal 8-digit secret link.
         </p>
 
         <form id="quick-profile-form" class="form-stack" novalidate>
           <div class="field-group">
-            <label for="quick-profile-name" class="field-label">Your Name</label>
+            <label for="quick-profile-name" class="field-label">Your Name (Mandatory)</label>
             <input
               id="quick-profile-name"
               name="profile_name"
@@ -1335,7 +1333,7 @@
             />
           </div>
           <div class="field-group">
-            <label for="quick-profile-age" class="field-label">Age (Optional)</label>
+            <label for="quick-profile-age" class="field-label">Age (Optional, 10–120)</label>
             <input
               id="quick-profile-age"
               name="profile_age"
@@ -1348,14 +1346,9 @@
             />
           </div>
           <p id="quick-profile-error" class="alert-error" role="alert" hidden></p>
-          <div class="otp-actions-row">
-            <button type="button" id="quick-profile-skip-btn" class="btn-ghost btn-sm">
-              Skip for now
-            </button>
-            <button type="submit" id="quick-profile-save-btn" class="btn-primary btn-inline">
-              Save Profile
-            </button>
-          </div>
+          <button type="submit" id="quick-profile-save-btn" class="btn-primary">
+            Create My Secret Link
+          </button>
         </form>
       </div>
     </div>
@@ -1376,15 +1369,15 @@
           Fullscreen rewarded video ads run inside the official Telegram Mini App. Open @MesglyBot in Telegram to watch and earn free coins instantly!
         </p>
 
-        <div class="stack-actions">
+        <div class="btn-grid-2">
           <a
             id="tma-ads-open-link"
             href="https://t.me/MesglyBot/app"
             target="_blank"
             rel="noopener noreferrer"
-            class="btn-primary"
+            class="btn-primary btn-wrap"
           >
-            Open in Telegram Mini App
+            Open Telegram App
           </a>
           <button type="button" class="btn-secondary" data-close-modal="modal-tma-ads">
             Close

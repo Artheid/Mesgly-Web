@@ -342,6 +342,32 @@ async function initConfessionMode(targetUser) {
   let selectedRelation = '';
   let selectedGender = '';
 
+  function fillConfessionPrompt(promptText) {
+    const textarea = document.getElementById('conf-message');
+    if (!textarea || !promptText) return;
+    textarea.value = promptText;
+    textarea.focus();
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function renderPromptChips() {
+    const wrap = document.getElementById('conf-prompt-chips');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    promptsList.forEach((promptText) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'prompt-tap-chip';
+      btn.textContent = promptText;
+      btn.addEventListener('click', () => {
+        activePrompt = promptText;
+        showActivePrompt();
+        fillConfessionPrompt(promptText);
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
   function showActivePrompt() {
     const promptTextEl = document.getElementById('conf-prompt-text');
     const promptSep = document.getElementById('conf-prompt-sep');
@@ -418,6 +444,7 @@ async function initConfessionMode(targetUser) {
       promptIdx = Math.floor(Math.random() * promptsList.length);
       activePrompt = promptsList[promptIdx] || '';
       showActivePrompt();
+      renderPromptChips();
 
       const diceBtn = document.getElementById('conf-dice-btn');
       if (diceBtn) diceBtn.hidden = false;
@@ -440,6 +467,11 @@ async function initConfessionMode(targetUser) {
     promptIdx = (promptIdx + 1) % promptsList.length;
     activePrompt = promptsList[promptIdx];
     showActivePrompt();
+    fillConfessionPrompt(activePrompt);
+  });
+
+  document.getElementById('conf-prompt-text')?.addEventListener('click', () => {
+    if (activePrompt) fillConfessionPrompt(activePrompt);
   });
 
   const msgTextarea = document.getElementById('conf-message');
@@ -586,7 +618,10 @@ async function initDashboardMode() {
     openModal('modal-studio');
   });
 
-  initHome({ onRetryRegistration: syncFullWorkspace });
+  initHome({
+    onRetryRegistration: syncFullWorkspace,
+    onOnboardingComplete: syncFullWorkspace,
+  });
   initMessages();
   initChat();
   initShop();

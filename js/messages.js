@@ -208,13 +208,37 @@ async function handleUnlockClues(msg, btn) {
   }
 }
 
+const QUICK_REPLY_STARTERS = [
+  'Thanks! Appreciate it ✨',
+  'Haha, tell me who you are! 👀',
+  'That really made my day 💛',
+  'Wait, really?! Let us talk 💬',
+];
+
 function openReplyModal(msg) {
   appState.replyMessageId = msg.id;
   const preview = document.getElementById('reply-context-preview');
   const input = document.getElementById('reply-text-input');
+  const chipsWrap = document.getElementById('reply-starter-chips');
   const errEl = document.getElementById('reply-modal-error');
   if (preview) {
     preview.textContent = `"${msg.message || msg.text || ''}"`;
+  }
+  if (chipsWrap) {
+    chipsWrap.innerHTML = '';
+    QUICK_REPLY_STARTERS.forEach((starter) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'prompt-tap-chip';
+      btn.textContent = starter;
+      btn.addEventListener('click', () => {
+        if (!input) return;
+        input.value = starter;
+        input.focus();
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      chipsWrap.appendChild(btn);
+    });
   }
   if (input) input.value = '';
   if (errEl) {

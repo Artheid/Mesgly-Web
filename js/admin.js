@@ -4,7 +4,6 @@ import {
   getInitial,
   isAdminSession,
   isDefaultPlaceholderName,
-  formatDateTime,
   openModal,
   closeModal,
   showToast,
@@ -14,33 +13,17 @@ import {
   resolveAdminOrder,
   adjustAdminUserCoins,
   toggleAdminUserBan,
-  toggleAdminUserVip,
   updateAdminSettings,
   saveAdminPackage,
   saveAdminStoreNumbers,
   cleanupUnnamedUsers,
+  deleteAdminUser,
   saveAdminAdsConfig,
 } from './api.js';
 import { loadAdConfig } from './adsgram.js';
 
 function isAdminAuthorized() {
   return isAdminSession(appState.session);
-}
-
-function createSvgIcon(pathD) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('svg-icon-sm');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', pathD);
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.appendChild(path);
-  return svg;
 }
 
 function renderAdminOrders() {
@@ -147,8 +130,13 @@ export function renderAdminUsers() {
 
   filtered.forEach((user) => {
     const targetUid = String(user.uid || user.telegram_uid || user.web_uid || user.id || '');
+    const isSelected = appState.adminSelectedUid === targetUid;
     const card = document.createElement('div');
-    card.className = 'admin-user-card';
+    card.className = `admin-user-card${isSelected ? ' is-selected' : ''}`;
+    card.addEventListener('click', () => {
+      appState.adminSelectedUid = isSelected ? '' : targetUid;
+      renderAdminUsers();
+    });
 
     const top = document.createElement('div');
     top.className = 'admin-user-head';
@@ -175,43 +163,54 @@ export function renderAdminUsers() {
     stats.className = 'admin-user-stats';
     stats.textContent = `${typeof user.coins === 'number' ? user.coins : 0} Coins · ${user.is_vip ? 'VIP' : 'Standard'} · ${user.banned ? 'Banned' : 'Active'}`;
 
-    const toolbar = document.createElement('div');
-    toolbar.className = 'admin-icon-toolbar';
+    card.append(top, stats);
 
-    const coinsBtn = document.createElement('button');
-    coinsBtn.type = 'button';
-    coinsBtn.className = 'svg-action-btn';
-    coinsBtn.title = 'Adjust Coins';
-    coinsBtn.setAttribute('aria-label', 'Adjust Coins');
-    coinsBtn.appendChild(createSvgIcon('M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 5v10m-3-7h6'));
-    coinsBtn.addEventListener('click', () => openAdminCoinModal(user));
+    if (isSelected) {
+      const actionsGrid = document.createElement('div');
+      actionsGrid.className = 'admin-user-actions-grid';
 
-    const banBtn = document.createElement('button');
-    banBtn.type = 'button';
-    banBtn.className = `svg-action-btn${user.banned ? ' is-danger' : ''}`;
-    banBtn.title = user.banned ? 'Unban User' : 'Ban User';
-    banBtn.setAttribute('aria-label', user.banned ? 'Unban User' : 'Ban User');
-    banBtn.appendChild(createSvgIcon('M18.36 5.64a9 9 0 1 1-12.73 0M12 2v10'));
-    banBtn.addEventListener('click', () => handleToggleBan(targetUid, !user.banned, banBtn));
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'admin-action-btn is-danger';
+      deleteBtn.textContent = '🗑️ Delete';
+      deleteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleDeleteUser(targetUid, deleteBtn);
+      });
 
-    const vipBtn = document.createElement('button');
-    vipBtn.type = 'button';
-    vipBtn.className = `svg-action-btn${user.is_vip ? ' is-vip' : ''}`;
-    vipBtn.title = user.is_vip ? 'Revoke VIP' : 'Grant VIP';
-    vipBtn.setAttribute('aria-label', user.is_vip ? 'Revoke VIP' : 'Grant VIP');
-    vipBtn.appendChild(createSvgIcon('M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z'));
-    vipBtn.addEventListener('click', () => handleToggleVip(targetUid, !user.is_vip, vipBtn));
+      const banBtn = document.createElement('button');
+      banBtn.type = 'button';
+      banBtn.className = 'admin-action-btn is-danger';
+      banBtn.textContent = '🚫 Ban';
+      banBtn.disabled = Boolean(user.banned);
+      banBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleToggleBan(targetUid, true, banBtn);
+      });
 
-    const infoBtn = document.createElement('button');
-    infoBtn.type = 'button';
-    infoBtn.className = 'svg-action-btn';
-    infoBtn.title = 'Inspect User';
-    infoBtn.setAttribute('aria-label', 'Inspect User');
-    infoBtn.appendChild(createSvgIcon('M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'));
-    infoBtn.addEventListener('click', () => openAdminInfoModal(user));
+      const unbanBtn = document.createElement('button');
+      unbanBtn.type = 'button';
+      unbanBtn.className = 'admin-action-btn is-success';
+      unbanBtn.textContent = '🟢 Unban';
+      unbanBtn.disabled = !Boolean(user.banned);
+      unbanBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleToggleBan(targetUid, false, unbanBtn);
+      });
 
-    toolbar.append(coinsBtn, banBtn, vipBtn, infoBtn);
-    card.append(top, stats, toolbar);
+      const coinsBtn = document.createElement('button');
+      coinsBtn.type = 'button';
+      coinsBtn.className = 'admin-action-btn is-coins';
+      coinsBtn.textContent = '🪙 Coins';
+      coinsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openAdminCoinModal(user);
+      });
+
+      actionsGrid.append(deleteBtn, banBtn, unbanBtn, coinsBtn);
+      card.appendChild(actionsGrid);
+    }
+
     grid.appendChild(card);
   });
 }
@@ -238,35 +237,18 @@ function openAdminCoinModal(user) {
   window.setTimeout(() => amountInput?.focus(), 60);
 }
 
-function openAdminInfoModal(user) {
-  const listEl = document.getElementById('admin-info-rows');
-  if (!listEl) return;
-  listEl.innerHTML = '';
-
-  const rows = [
-    ['Name', user.name || '—'],
-    ['Username', user.username ? `@${String(user.username).replace(/^@+/, '')}` : '—'],
-    ['UID', user.uid || user.telegram_uid || user.web_uid || '—'],
-    ['Coins', String(user.coins ?? 0)],
-    ['VIP', user.is_vip ? 'Active' : 'Standard'],
-    ['Messages', String(user.message_count ?? 0)],
-    ['Status', user.banned ? 'Banned' : 'Active'],
-    ['Joined', formatDateTime(user.created_at || user.createdAt) || '—'],
-  ];
-
-  rows.forEach(([k, v]) => {
-    const row = document.createElement('div');
-    row.className = 'meta-row';
-    const label = document.createElement('span');
-    label.textContent = k;
-    const val = document.createElement('code');
-    val.className = 'allow-copy mono-code';
-    val.textContent = v;
-    row.append(label, val);
-    listEl.appendChild(row);
-  });
-
-  openModal('modal-admin-info');
+async function handleDeleteUser(uid, btn) {
+  if (!isAdminAuthorized() || !uid) return;
+  btn.disabled = true;
+  try {
+    await deleteAdminUser(getEffectiveUid(), uid);
+    appState.adminSelectedUid = '';
+    showToast(`Deleted user ${uid}.`);
+    await loadAdminCenter();
+  } catch (err) {
+    btn.disabled = false;
+    showToast(err.message || 'Could not delete user.', true);
+  }
 }
 
 async function handleToggleBan(uid, nextBanned, btn) {
@@ -279,19 +261,6 @@ async function handleToggleBan(uid, nextBanned, btn) {
   } catch (err) {
     btn.disabled = false;
     showToast(err.message || 'Failed to update ban state.', true);
-  }
-}
-
-async function handleToggleVip(uid, nextVip, btn) {
-  if (!isAdminAuthorized() || !uid) return;
-  btn.disabled = true;
-  try {
-    await toggleAdminUserVip(getEffectiveUid(), uid, nextVip);
-    showToast(nextVip ? 'VIP status granted.' : 'VIP status revoked.');
-    await loadAdminCenter();
-  } catch (err) {
-    btn.disabled = false;
-    showToast(err.message || 'Failed to update VIP status.', true);
   }
 }
 

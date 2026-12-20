@@ -1,26 +1,26 @@
 :root {
-  /* Native Telegram Web Dark Palette */
-  --tg-bg: #0e1621;
-  --tg-drawer: #17212b;
-  --tg-surface: #17212b;
-  --tg-card: #17212b;
-  --tg-elevated: #232e3c;
+  /* Google Flow / Flow Music Deep OLED Dark Palette */
+  --tg-bg: #0b0b0e;
+  --tg-drawer: #121218;
+  --tg-surface: #121218;
+  --tg-card: #16161b;
+  --tg-elevated: #1e1e26;
   --tg-hover: rgba(255, 255, 255, 0.06);
 
-  --tg-border: rgba(255, 255, 255, 0.08);
-  --tg-border-strong: rgba(255, 255, 255, 0.14);
+  --tg-border: rgba(255, 255, 255, 0.06);
+  --tg-border-strong: rgba(255, 255, 255, 0.12);
 
-  --tg-text: #f5f5f5;
-  --tg-text-secondary: #adb8c4;
-  --tg-text-muted: #768493;
+  --tg-text: #f5f5f7;
+  --tg-text-secondary: #b4bac4;
+  --tg-text-muted: #767d8a;
 
   --tg-blue: #3390ec;
   --tg-blue-hover: #449bf0;
   --tg-blue-sky: #6ab3f3;
-  --tg-blue-tint: rgba(51, 144, 236, 0.16);
+  --tg-blue-tint: rgba(51, 144, 236, 0.15);
   --tg-blue-text: #8bc4f9;
 
-  --tg-bubble-in: #182533;
+  --tg-bubble-in: #16161b;
   --tg-bubble-out: #2b5278;
 
   --tg-amber: #fbbf24;
@@ -31,8 +31,8 @@
   --tg-pink: #f472b6;
 
   --radius-card: 16px;
-  --radius-input: 12px;
-  --radius-btn: 12px;
+  --radius-input: 14px;
+  --radius-btn: 14px;
   --ease-tg: cubic-bezier(0.16, 1, 0.3, 1);
 
   --header-height: 56px;
@@ -207,14 +207,15 @@ a {
 .btn-tonal,
 .btn-ghost,
 .btn-danger {
-  min-height: 44px;
-  padding: 10px 18px;
-  border-radius: var(--radius-btn);
+  min-height: 48px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 14px;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.25;
   text-decoration: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -224,6 +225,18 @@ a {
   flex-shrink: 0;
   transition: background-color 140ms var(--ease-tg), border-color 140ms var(--ease-tg),
     transform 120ms var(--ease-tg), opacity 140ms var(--ease-tg);
+}
+
+.btn-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+}
+
+.btn-grid-2 > * {
+  width: 100%;
+  min-width: 0;
 }
 
 .btn-primary {
@@ -295,8 +308,9 @@ a {
 }
 
 .btn-sm {
-  min-height: 36px;
-  padding: 6px 14px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 14px;
   font-size: 0.8125rem;
   width: auto;
 }
@@ -464,7 +478,7 @@ a {
   margin-top: auto;
   padding: 10px 16px 12px;
   border-top: 1px solid var(--tg-border);
-  background: rgba(14, 22, 33, 0.85);
+  background: #0b0b0e;
 }
 
 .footer-inner {

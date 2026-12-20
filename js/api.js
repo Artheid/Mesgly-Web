@@ -91,10 +91,13 @@ export async function apiRequest(path, options = {}) {
   return data || {};
 }
 
-export function registerWebSession() {
+export function registerWebSession({ name, age } = {}) {
+  const payload = {};
+  if (name) payload.name = String(name).trim();
+  if (age !== undefined && age !== null && age !== '') payload.age = Number(age);
   return apiRequest('/api/web/register', {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify(payload),
   });
 }
 
@@ -637,14 +640,39 @@ export function saveAdminStoreNumbers(adminUid, { bkash, nagad }) {
   });
 }
 
-export function cleanupUnnamedUsers(adminUid) {
-  return apiRequest('/api/admin/cleanup-unnamed', {
-    method: 'POST',
-    body: JSON.stringify({
-      admin_uid: adminUid,
-      auth_token: appState.authToken || undefined,
-    }),
+export async function cleanupUnnamedUsers(adminUid) {
+  const body = JSON.stringify({
+    admin_uid: adminUid,
+    auth_token: appState.authToken || undefined,
   });
+  try {
+    return await apiRequest('/api/admin/clean-fakes', { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    return apiRequest('/api/admin/cleanup-unnamed', { method: 'POST', body });
+  }
+}
+
+export async function deleteAdminUser(adminUid, targetUid) {
+  const body = JSON.stringify({
+    admin_uid: adminUid,
+    uid: targetUid,
+    user_id: targetUid,
+    auth_token: appState.authToken || undefined,
+  });
+  try {
+    return await apiRequest('/api/admin/delete', { method: 'POST', body });
+  } catch (err) {
+    if (!err.isNotFound) throw err;
+    try {
+      return await apiRequest('/api/admin/user/delete', { method: 'POST', body });
+    } catch (fallbackErr) {
+      if (fallbackErr.isNotFound) {
+        throw new Error('User delete endpoint (/api/admin/delete) is not enabled on the server yet.');
+      }
+      throw fallbackErr;
+    }
+  }
 }
 
 export function fetchAdConfig(uid) {

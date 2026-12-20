@@ -21,6 +21,7 @@ export const STUDIO_EMAIL = 'artheidstudio@gmail.com';
 export const BOT_COMMANDS = [
   { command: '/start', description: 'Start bot & get link' },
   { command: '/link', description: 'Get your secret link' },
+  { command: '/profile', description: 'Update your display name & age' },
   { command: '/wallet', description: 'Check coins & recharge' },
   { command: '/spin', description: 'Daily 0-500 Lucky Spin' },
   { command: '/help', description: 'Rules & Official Support' },
@@ -38,6 +39,7 @@ export const appState = {
   webUid: '',
   authToken: '',
   session: null,
+  needsOnboarding: false,
   isRegistering: false,
   registrationError: '',
   activeModule: 'home',
@@ -70,6 +72,7 @@ export const appState = {
     loading: false,
     watching: false,
   },
+  adminSelectedUid: '',
   adminCoinTarget: null,
   adminCoinMode: 'add',
   adminLoading: false,
