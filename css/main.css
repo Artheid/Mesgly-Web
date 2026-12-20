@@ -175,7 +175,7 @@ a {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 18px 16px 24px;
+  padding: 18px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 18px;

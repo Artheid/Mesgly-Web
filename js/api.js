@@ -1,4 +1,11 @@
-import { API_BASE, appState } from './config.js';
+import {
+  API_BASE,
+  ADMIN_TELEGRAM_UIDS,
+  ADMIN_USERNAMES,
+  CONFESSION_STARTER_PROMPTS,
+  SESSION_KEY,
+  appState,
+} from './config.js';
 import { fetchStoreCatalogFromFirestore } from './firebase.js';
 
 async function executeFetch(url, options, headers) {
@@ -92,32 +99,162 @@ export function registerWebSession() {
 }
 
 export async function fetchLiveProfile(uid) {
-  const paths = [
-    `/api/web/profile?u=${encodeURIComponent(uid)}`,
-    `/api/profile?uid=${encodeURIComponent(uid)}`,
-    `/api/web/form?u=${encodeURIComponent(uid)}`,
-  ];
-  for (let i = 0; i < paths.length; i += 1) {
+  try {
+    return await apiRequest(`/api/web/profile?u=${encodeURIComponent(uid)}`, { method: 'GET' });
+  } catch (err) {
+    if (err.isNotFound && err.data?.error !== 'API endpoint not found') {
+      throw err;
+    }
+    return apiRequest(`/api/profile?uid=${encodeURIComponent(uid)}`, { method: 'GET' });
+  }
+}
+
+function normalizeRecipientTarget(rawTarget) {
+  let cleaned = String(rawTarget || '').trim();
+  if (/^https?:\/\//i.test(cleaned)) {
     try {
-      return await apiRequest(paths[i], { method: 'GET' });
-    } catch (err) {
-      if (i === paths.length - 1) throw err;
+      const parsed = new URL(cleaned);
+      const param =
+        parsed.searchParams.get('u') ||
+        parsed.searchParams.get('uid') ||
+        parsed.searchParams.get('start') ||
+        parsed.searchParams.get('startapp') ||
+        '';
+      if (param) cleaned = param;
+    } catch {
+      // Keep original string
     }
   }
-  return {};
+  return cleaned.replace(/^ref_/i, '').replace(/^@+/, '').trim();
+}
+
+function buildFormFromProfile(profile, fallbackId) {
+  const u = profile?.user || profile?.profile || profile || {};
+  const resolvedId = String(u.user_id || u.uid || u.telegram_id || fallbackId || '').trim();
+  if (!resolvedId) return null;
+  return {
+    success: true,
+    target_id: resolvedId,
+    name: u.name || u.first_name || u.username || `User ${resolvedId.slice(-4)}`,
+    vip_tier: u.vip_tier || '',
+    prompts: CONFESSION_STARTER_PROMPTS,
+    user: u,
+  };
+}
+
+async function resolveUsernameOrNameToUid(cleanTarget) {
+  const needle = cleanTarget.replace(/^@+/, '').trim().toLowerCase();
+  if (!needle) return '';
+
+  const adminIdx = ADMIN_USERNAMES.findIndex((u) => u.toLowerCase() === needle);
+  if (adminIdx !== -1 && ADMIN_TELEGRAM_UIDS[0]) {
+    return ADMIN_TELEGRAM_UIDS[0];
+  }
+
+  const session = appState.session || (() => {
+    try {
+      const raw = window.localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  if (session) {
+    const sUser = String(session.username || '').replace(/^@+/, '').trim().toLowerCase();
+    const sName = String(session.name || '').trim().toLowerCase();
+    if ((sUser && sUser === needle) || (sName && sName === needle)) {
+      const sid = String(session.user_id || session.telegram_uid || session.web_uid || '').trim();
+      if (sid) return sid;
+    }
+  }
+
+  try {
+    const lb = await apiRequest('/api/web/leaderboards', { method: 'GET' });
+    const lists = [
+      ...(Array.isArray(lb.most_messages) ? lb.most_messages : []),
+      ...(Array.isArray(lb.rich_list) ? lb.rich_list : []),
+    ];
+    const match = lists.find((entry) => {
+      const uname = String(entry?.username || '').replace(/^@+/, '').trim().toLowerCase();
+      const name = String(entry?.name || '').trim().toLowerCase();
+      return (uname && uname === needle) || (name && name === needle);
+    });
+    if (match?.user_id || match?.uid) {
+      return String(match.user_id || match.uid);
+    }
+  } catch {
+    // Leaderboard lookup unavailable
+  }
+
+  return '';
 }
 
 export async function fetchRecipientForm(target) {
-  try {
-    return await apiRequest(`/api/web/form?u=${encodeURIComponent(target)}`, {
-      method: 'GET',
-    });
-  } catch (err) {
-    if (err.isNotFound) throw err;
-    return apiRequest(`/api/form?u=${encodeURIComponent(target)}`, {
-      method: 'GET',
-    });
+  const cleanTarget = normalizeRecipientTarget(target);
+  if (!cleanTarget) {
+    const err = new Error('User does not exist or their link is inactive.');
+    err.isNotFound = true;
+    throw err;
   }
+
+  let lastErr = null;
+  const formPaths = [
+    `/api/web/form?u=${encodeURIComponent(cleanTarget)}`,
+    `/api/form?u=${encodeURIComponent(cleanTarget)}`,
+  ];
+
+  for (const path of formPaths) {
+    try {
+      const res = await apiRequest(path, { method: 'GET' });
+      if (res && (res.target_id || res.name || res.user || res.recipient)) {
+        return res;
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  try {
+    const profile = await apiRequest(`/api/web/profile?u=${encodeURIComponent(cleanTarget)}`, {
+      method: 'GET',
+    });
+    const synthetic = buildFormFromProfile(profile, cleanTarget);
+    if (synthetic) return synthetic;
+  } catch (err) {
+    lastErr = lastErr || err;
+  }
+
+  if (!/^\d+$/.test(cleanTarget)) {
+    const resolvedUid = await resolveUsernameOrNameToUid(cleanTarget);
+    if (resolvedUid && resolvedUid !== cleanTarget) {
+      try {
+        return await apiRequest(`/api/web/form?u=${encodeURIComponent(resolvedUid)}`, {
+          method: 'GET',
+        });
+      } catch {
+        const profile = await apiRequest(`/api/web/profile?u=${encodeURIComponent(resolvedUid)}`, {
+          method: 'GET',
+        });
+        const synthetic = buildFormFromProfile(profile, resolvedUid);
+        if (synthetic) return synthetic;
+      }
+    }
+  } else if (
+    appState.session?.web_uid === cleanTarget &&
+    appState.session?.user_id &&
+    appState.session.user_id !== cleanTarget
+  ) {
+    try {
+      return await apiRequest(`/api/web/form?u=${encodeURIComponent(appState.session.user_id)}`, {
+        method: 'GET',
+      });
+    } catch {
+      // Fall through to original error
+    }
+  }
+
+  throw lastErr || Object.assign(new Error('User not found'), { isNotFound: true });
 }
 
 export function sendAnonymousConfession(payload) {
@@ -197,7 +334,7 @@ function normalizeStorePackage(pkg) {
   };
 }
 
-export async function fetchStoreData(uid) {
+export async function fetchStoreData() {
   let cfg = {};
   let usedFirestoreFallback = false;
 
@@ -209,16 +346,7 @@ export async function fetchStoreData(uid) {
     cfg = await fetchStoreCatalogFromFirestore();
   }
 
-  let ordersRes = { orders: [] };
-  if (uid) {
-    try {
-      ordersRes = await apiRequest(`/api/store/orders?uid=${encodeURIComponent(uid)}`, {
-        method: 'GET',
-      });
-    } catch {
-      ordersRes = { orders: [] };
-    }
-  }
+  const ordersRes = { orders: [] };
 
   let rawPackages = [];
   if (Array.isArray(cfg.packages)) {
@@ -515,6 +643,43 @@ export function cleanupUnnamedUsers(adminUid) {
     body: JSON.stringify({
       admin_uid: adminUid,
       auth_token: appState.authToken || undefined,
+    }),
+  });
+}
+
+export function fetchAdConfig(uid) {
+  return apiRequest(`/api/web/ad-config?u=${encodeURIComponent(uid)}`, {
+    method: 'GET',
+  });
+}
+
+export function startRewardedAd(uid) {
+  return apiRequest('/api/web/ad-start', {
+    method: 'POST',
+    body: JSON.stringify({ user_id: uid }),
+  });
+}
+
+export function claimRewardedAd(uid) {
+  return apiRequest('/api/web/ad-claim', {
+    method: 'POST',
+    body: JSON.stringify({ user_id: uid }),
+  });
+}
+
+export function fetchWebUserData(uid) {
+  return apiRequest(`/api/web/user-data?u=${encodeURIComponent(uid)}`, {
+    method: 'GET',
+  });
+}
+
+export function saveAdminAdsConfig(adminUid, adsConfig) {
+  return apiRequest('/api/admin/ads-config', {
+    method: 'POST',
+    body: JSON.stringify({
+      admin_uid: adminUid,
+      auth_token: appState.authToken || undefined,
+      ...adsConfig,
     }),
   });
 }

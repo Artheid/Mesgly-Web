@@ -316,7 +316,22 @@ export function initHome({ onRetryRegistration } = {}) {
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const input = form.querySelector('input');
-      const raw = input ? input.value.trim().replace(/^@+/, '') : '';
+      let raw = input ? input.value.trim() : '';
+      if (/^https?:\/\//i.test(raw)) {
+        try {
+          const parsed = new URL(raw);
+          const param =
+            parsed.searchParams.get('u') ||
+            parsed.searchParams.get('uid') ||
+            parsed.searchParams.get('start') ||
+            parsed.searchParams.get('startapp') ||
+            '';
+          if (param) raw = param;
+        } catch {
+          // Keep raw string
+        }
+      }
+      raw = raw.replace(/^ref_/i, '').replace(/^@+/, '').trim();
       if (!raw) {
         showToast('Enter a recipient ID or @username.', true);
         return;

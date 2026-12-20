@@ -355,7 +355,9 @@ export async function loadShopData() {
     appState.storeSource = res.source || 'api';
     appState.storePackages = Array.isArray(res.packages) ? res.packages : [];
     appState.paymentNumbers = res.payment_numbers || null;
-    appState.storeOrders = Array.isArray(res.orders) ? res.orders : [];
+    if (Array.isArray(res.orders) && res.orders.length > 0) {
+      appState.storeOrders = res.orders;
+    }
     ensureStoreRealtimeSubscription();
 
     const visible = getFilteredPackages();

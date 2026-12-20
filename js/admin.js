@@ -19,7 +19,9 @@ import {
   saveAdminPackage,
   saveAdminStoreNumbers,
   cleanupUnnamedUsers,
+  saveAdminAdsConfig,
 } from './api.js';
+import { loadAdConfig } from './adsgram.js';
 
 function isAdminAuthorized() {
   return isAdminSession(appState.session);
@@ -346,6 +348,7 @@ export async function loadAdminCenter() {
     appState.adminState = {
       maintenance: Boolean(res.settings?.maintenance),
       ads: typeof res.settings?.ads === 'boolean' ? res.settings.ads : true,
+      adsConfig: res.ads_config || null,
       users: Array.isArray(res.users) ? res.users : [],
       orders: Array.isArray(res.orders) ? res.orders : [],
     };
@@ -359,6 +362,21 @@ export async function loadAdminCenter() {
     if (adsToggle) adsToggle.checked = appState.adminState.ads;
     if (bkashInput && appState.paymentNumbers?.bkash) bkashInput.value = appState.paymentNumbers.bkash;
     if (nagadInput && appState.paymentNumbers?.nagad) nagadInput.value = appState.paymentNumbers.nagad;
+
+    const adsCfg = res.ads_config || {};
+    const agActive = document.getElementById('admin-adsgram-active');
+    const agRewardBlock = document.getElementById('admin-adsgram-reward-block');
+    const agPostBlock = document.getElementById('admin-adsgram-post-block');
+    const agRewardCoins = document.getElementById('admin-adsgram-reward-coins');
+    const agCooldown = document.getElementById('admin-adsgram-cooldown');
+    const agLang = document.getElementById('admin-adsgram-language');
+
+    if (agActive) agActive.checked = adsCfg.is_active !== false;
+    if (agRewardBlock) agRewardBlock.value = String(adsCfg.tma_reward_block_id || '66582');
+    if (agPostBlock) agPostBlock.value = String(adsCfg.post_ad_block_id || '66368');
+    if (agRewardCoins) agRewardCoins.value = String(adsCfg.reward_coins ?? 15);
+    if (agCooldown) agCooldown.value = String(adsCfg.cooldown_minutes ?? 20);
+    if (agLang) agLang.value = String(adsCfg.language || 'bn');
 
     appState.adminLoading = false;
     renderAdminOrders();
@@ -448,12 +466,54 @@ async function handleCleanupUnnamed() {
   }
 }
 
+async function handleSaveAdsgramConfig(e) {
+  e.preventDefault();
+  if (!isAdminAuthorized()) return;
+
+  const isActive = Boolean(document.getElementById('admin-adsgram-active')?.checked);
+  const tmaRewardBlockId =
+    document.getElementById('admin-adsgram-reward-block')?.value.trim() || '66582';
+  const postAdBlockId =
+    document.getElementById('admin-adsgram-post-block')?.value.trim() || '66368';
+  const rewardCoins = Number(document.getElementById('admin-adsgram-reward-coins')?.value || 15);
+  const cooldownMinutes = Number(document.getElementById('admin-adsgram-cooldown')?.value ?? 20);
+  const language = document.getElementById('admin-adsgram-language')?.value.trim() || 'bn';
+  const btn = document.getElementById('admin-save-adsgram-btn');
+
+  if (!tmaRewardBlockId || !Number.isFinite(rewardCoins) || rewardCoins < 1 || !Number.isFinite(cooldownMinutes) || cooldownMinutes < 0) {
+    showToast('Enter valid AdsGram Block ID, reward coins (>= 1), and cooldown (>= 0).', true);
+    return;
+  }
+
+  const payload = {
+    is_active: isActive,
+    tma_reward_block_id: tmaRewardBlockId,
+    post_ad_block_id: postAdBlockId,
+    reward_coins: Math.floor(rewardCoins),
+    cooldown_minutes: Math.floor(cooldownMinutes),
+    language,
+  };
+
+  if (btn) btn.disabled = true;
+  try {
+    await saveAdminAdsConfig(getEffectiveUid(), payload);
+    appState.adminState.adsConfig = payload;
+    showToast('AdsGram configuration saved!');
+    loadAdConfig();
+  } catch (err) {
+    showToast(err.message || 'Could not save AdsGram configuration.', true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 export function initAdmin() {
   document.getElementById('admin-user-search')?.addEventListener('input', renderAdminUsers);
   document.getElementById('admin-filter-unnamed')?.addEventListener('change', renderAdminUsers);
   document.getElementById('admin-cleanup-unnamed-btn')?.addEventListener('click', handleCleanupUnnamed);
   document.getElementById('admin-store-numbers-form')?.addEventListener('submit', handleSaveStoreNumbers);
   document.getElementById('admin-package-form')?.addEventListener('submit', handlePublishPackage);
+  document.getElementById('admin-adsgram-form')?.addEventListener('submit', handleSaveAdsgramConfig);
 
   document.getElementById('admin-toggle-maintenance')?.addEventListener('change', async (e) => {
     if (!isAdminAuthorized()) return;

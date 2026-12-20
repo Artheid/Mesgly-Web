@@ -11,6 +11,8 @@ export const ADMIN_USERNAMES = ['artheidstudioo'];
 export const DAILY_SPIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const BOT_URL = 'https://t.me/MesglyBot';
+export const MINI_APP_URL = 'https://t.me/MesglyBot/app';
+export const DEFAULT_ADSGRAM_BLOCK_ID = '66582';
 export const SUPPORT_URL = 'https://support.artheid.workers.dev/pages/app-home?app=mesgly';
 export const PRIVACY_URL = 'https://support.artheid.workers.dev/pages/docs?id=doc_mesgly_privacy';
 export const TERMS_URL = 'https://support.artheid.workers.dev/pages/docs?id=doc_mesgly_terms';
@@ -56,12 +58,25 @@ export const appState = {
   leaderboardLoading: false,
   spinLoading: false,
   spinAngle: 0,
+  adsgram: {
+    is_active: true,
+    tma_reward_block_id: '66582',
+    reward_coins: 15,
+    cooldown_minutes: 20,
+    can_watch: true,
+    remaining_ms: 0,
+    cooldown_remaining_minutes: 0,
+    next_ad_at: 0,
+    loading: false,
+    watching: false,
+  },
   adminCoinTarget: null,
   adminCoinMode: 'add',
   adminLoading: false,
   adminState: {
     maintenance: false,
     ads: true,
+    adsConfig: null,
     users: [],
     orders: [],
   },

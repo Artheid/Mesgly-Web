@@ -1146,6 +1146,46 @@
   gap: 10px;
 }
 
+/* ============================================================
+   ADSGRAM REWARDED AD CARDS
+   ============================================================ */
+.ad-reward-card {
+  border-color: rgba(51, 144, 236, 0.28);
+  background: linear-gradient(135deg, rgba(51, 144, 236, 0.1) 0%, var(--tg-card) 68%);
+}
+
+.ad-reward-badge {
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--tg-amber-tint);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  color: var(--tg-amber);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ad-reward-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ad-reward-compact {
+  padding: 14px 18px;
+}
+
+.ad-reward-compact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 @media (min-width: 640px) {
   .admin-form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

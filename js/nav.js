@@ -26,6 +26,7 @@ import { initShop, loadShopData } from './shop.js';
 import { initAuth, renderAuthView } from './auth.js';
 import { initAdmin, loadAdminCenter } from './admin.js';
 import { initFirestoreClient } from './firebase.js';
+import { initAdsgram, loadAdConfig } from './adsgram.js';
 
 const MODULE_META = {
   home: {
@@ -264,9 +265,15 @@ export function switchModule(moduleId) {
   closeDrawer();
   closeCommandSheet();
 
-  if (target === 'home') renderHome();
+  if (target === 'home') {
+    renderHome();
+    loadAdConfig();
+  }
   if (target === 'messages') syncMessagesFromBrain();
-  if (target === 'shop') loadShopData();
+  if (target === 'shop') {
+    loadShopData();
+    loadAdConfig();
+  }
   if (target === 'spin') renderSpin();
   if (target === 'leaderboard') loadLeaderboardsData();
   if (target === 'auth') renderAuthView();
@@ -515,6 +522,7 @@ async function syncFullWorkspace() {
     await Promise.allSettled([
       syncLiveProfileFromBrain(),
       syncMessagesFromBrain(),
+      loadAdConfig(),
     ]);
     renderShellState();
   } finally {
@@ -584,6 +592,7 @@ async function initDashboardMode() {
   initShop();
   initAuth({ onAuthenticatedSync: syncFullWorkspace });
   initAdmin();
+  initAdsgram();
 
   renderShellState();
   await ensureWebSessionRegistered();

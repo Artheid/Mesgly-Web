@@ -85,8 +85,8 @@ function readStoredSession() {
 
 export function getTelegramWebAppContext() {
   const tg = window.Telegram?.WebApp;
-  const tgUser = tg?.initDataUnsafe?.user;
-  if (!tg || !tgUser || !tgUser.id) return null;
+  const tgUser = tg?.initDataUnsafe?.user || null;
+  if (!tg || (!tg.initData && !tgUser?.id)) return null;
   return {
     tg,
     initData: tg.initData || '',
@@ -151,32 +151,41 @@ async function resolveTelegramMiniAppSession(miniCtx) {
     // Ignore WebApp ready errors
   }
 
-  const tgId = String(tgUser.id);
-  const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
+  const tgId = tgUser?.id ? String(tgUser.id) : '';
+  const fullName = tgUser
+    ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim()
+    : '';
 
   try {
     const res = await syncTelegramMiniAppSession(initData, tgUser);
     const u = res.user || res.profile || res;
+    const resolvedUid = String(res.user_id || u.user_id || tgId || '');
+    const resolvedTgId = String(u.telegram_id || res.telegram_id || tgId || resolvedUid);
     const sessionPayload = {
-      user_id: String(res.user_id || u.user_id || tgId),
-      web_uid: String(res.user_id || u.user_id || tgId),
+      user_id: resolvedUid,
+      web_uid: resolvedUid,
       auth_token: res.auth_token || '',
-      name: u.name || fullName || tgUser.username || `User ${tgId.slice(-4)}`,
+      name:
+        u.name ||
+        fullName ||
+        tgUser?.username ||
+        (resolvedTgId ? `User ${resolvedTgId.slice(-4)}` : 'Mesgly User'),
       age: typeof u.age === 'number' ? u.age : null,
-      username: u.username || tgUser.username || '',
+      username: u.username || tgUser?.username || '',
       coins: typeof res.coins === 'number' ? res.coins : typeof u.coins === 'number' ? u.coins : 0,
       message_count: Number(u.total_received ?? u.message_count ?? 0),
       is_vip: Boolean(u.is_vip),
       vip_tier: u.vip_tier || '',
       last_spin_at: Number(u.last_spin ?? u.last_spin_at ?? 0),
       is_connected: true,
-      telegram_uid: tgId,
+      telegram_uid: resolvedTgId,
       is_admin: Boolean(res.is_admin === true || u.is_admin === true),
       profile_completed: true,
     };
     saveSession(sessionPayload);
     return sessionPayload;
   } catch {
+    if (!tgId) return null;
     const existing = readStoredSession() || (await readIdbSession());
     const fallbackSession = {
       ...(existing && String(existing.telegram_uid) === tgId ? existing : {}),
@@ -187,9 +196,9 @@ async function resolveTelegramMiniAppSession(miniCtx) {
       name:
         (existing && String(existing.telegram_uid) === tgId ? existing.name : '') ||
         fullName ||
-        tgUser.username ||
+        tgUser?.username ||
         `User ${tgId.slice(-4)}`,
-      username: tgUser.username || '',
+      username: tgUser?.username || '',
       coins:
         existing && String(existing.telegram_uid) === tgId && typeof existing.coins === 'number'
           ? existing.coins
@@ -311,8 +320,12 @@ export async function syncLiveProfileFromBrain() {
     appState.profileLoading = false;
     notifyStateChange();
     return appState.session;
-  } catch {
+  } catch (err) {
     appState.profileLoading = false;
+    if (err?.isNotFound && appState.session && !appState.session.is_connected) {
+      clearTelegramConnection();
+      return ensureWebSessionRegistered();
+    }
     notifyStateChange();
     return appState.session;
   }

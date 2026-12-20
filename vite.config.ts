@@ -8,7 +8,7 @@ function mesglyBrainProxyPlugin() {
   const attachProxy = (middlewares: { use: (route: string, handler: (req: any, res: any) => void) => void }) => {
     middlewares.use('/_brain', async (req: any, res: any) => {
       try {
-        const cfg = fs.readFileSync(path.resolve(__dirname, 'js/config.js'), 'utf8');
+        const cfg = fs.readFileSync(path.resolve(import.meta.dirname, 'js/config.js'), 'utf8');
         const match = cfg.match(/const\s+API_BASE\s*=\s*['"]([^'"]+)['"]/);
         const targetBase = match?.[1];
         if (!targetBase) {
@@ -27,6 +27,9 @@ function mesglyBrainProxyPlugin() {
         const headers: Record<string, string> = {};
         if (req.headers['content-type']) {
           headers['content-type'] = String(req.headers['content-type']);
+        }
+        if (req.headers.authorization) {
+          headers.authorization = String(req.headers.authorization);
         }
         const method = String(req.method || 'GET').toUpperCase();
         const upstream = await fetch(targetUrl, {
@@ -75,13 +78,13 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          const fbConfigSrc = path.resolve(__dirname, 'firebase-applet-config.json');
+          const fbConfigSrc = path.resolve(import.meta.dirname, 'firebase-applet-config.json');
           if (fs.existsSync(distDir) && fs.existsSync(fbConfigSrc)) {
             fs.copyFileSync(fbConfigSrc, path.resolve(distDir, 'firebase-applet-config.json'));
           }
@@ -90,7 +93,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

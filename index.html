@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Mesgly — Anonymous Confessions</title>
     <meta
       name="description"
@@ -41,6 +41,7 @@
     />
 
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
     <link rel="stylesheet" href="./css/main.css" />
     <link rel="stylesheet" href="./css/nav.css" />
     <link rel="stylesheet" href="./css/cards.css" />
@@ -513,6 +514,29 @@
               </div>
             </div>
 
+            <div id="home-ad-reward-card" class="console-card ad-reward-card">
+              <div class="panel-header">
+                <div>
+                  <div class="panel-title-row">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="2" y="5" width="20" height="14" rx="3" />
+                      <path d="M10 9.5l5 2.5-5 2.5v-5z" fill="currentColor" stroke="none" />
+                    </svg>
+                    <h2 class="panel-title">Free Coins — Watch Ad</h2>
+                  </div>
+                  <p id="home-ad-status" class="panel-subtitle">
+                    Watch a short fullscreen ad inside Telegram to earn +15 Coins.
+                  </p>
+                </div>
+                <span id="home-ad-reward-badge" class="ad-reward-badge tabular-nums">+15 Coins</span>
+              </div>
+              <div class="ad-reward-actions">
+                <button type="button" id="home-watch-ad-btn" class="btn-primary btn-inline">
+                  <span>🎁 Watch Ad &amp; Get +15 Coins</span>
+                </button>
+              </div>
+            </div>
+
             <div class="console-card">
               <div class="panel-header">
                 <div>
@@ -647,6 +671,18 @@
               <button type="button" id="open-checkout-modal-btn" class="btn-primary btn-sm">
                 Submit Payment &amp; TrxID
               </button>
+            </div>
+
+            <div id="shop-ad-reward-card" class="console-card ad-reward-card ad-reward-compact">
+              <div class="ad-reward-compact-row">
+                <div class="home-profile-meta">
+                  <strong>Free Coins via Ad</strong>
+                  <span id="shop-ad-status">Watch a quick fullscreen ad in Telegram for free coins.</span>
+                </div>
+                <button type="button" id="shop-watch-ad-btn" class="btn-tonal btn-sm">
+                  <span>🎁 Watch Ad &amp; Get +15 Coins</span>
+                </button>
+              </div>
             </div>
 
             <div id="store-packages-grid" class="packages-grid"></div>
@@ -1045,6 +1081,82 @@
             </div>
 
             <div class="console-card">
+              <h2 class="panel-title">AdsGram Config</h2>
+              <p class="panel-subtitle">Manage TMA Rewarded Block ID, Post-Ad Block ID, coin reward, and cooldown.</p>
+              <form id="admin-adsgram-form" class="form-stack" style="margin-top: 12px" novalidate>
+                <div class="switch-row">
+                  <div class="switch-meta">
+                    <strong>Enable AdsGram Rewarded Ads</strong>
+                    <span>Allow opt-in fullscreen ads to grant coins</span>
+                  </div>
+                  <label class="tg-switch">
+                    <input type="checkbox" id="admin-adsgram-active" checked />
+                    <span class="tg-slider"></span>
+                  </label>
+                </div>
+                <div class="admin-form-grid">
+                  <div class="field-group">
+                    <label for="admin-adsgram-reward-block" class="field-label">TMA Rewarded Block ID</label>
+                    <input
+                      id="admin-adsgram-reward-block"
+                      type="text"
+                      class="field-input allow-copy mono-code"
+                      placeholder="66582"
+                      required
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label for="admin-adsgram-post-block" class="field-label">Post-Ad Block ID</label>
+                    <input
+                      id="admin-adsgram-post-block"
+                      type="text"
+                      class="field-input allow-copy mono-code"
+                      placeholder="66368"
+                    />
+                  </div>
+                </div>
+                <div class="admin-form-grid">
+                  <div class="field-group">
+                    <label for="admin-adsgram-reward-coins" class="field-label">Reward Coins</label>
+                    <input
+                      id="admin-adsgram-reward-coins"
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="field-input allow-copy"
+                      placeholder="15"
+                      required
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label for="admin-adsgram-cooldown" class="field-label">Cooldown (Minutes)</label>
+                    <input
+                      id="admin-adsgram-cooldown"
+                      type="number"
+                      min="0"
+                      step="1"
+                      class="field-input allow-copy"
+                      placeholder="20"
+                      required
+                    />
+                  </div>
+                </div>
+                <div class="field-group">
+                  <label for="admin-adsgram-language" class="field-label">Language</label>
+                  <input
+                    id="admin-adsgram-language"
+                    type="text"
+                    class="field-input allow-copy"
+                    placeholder="bn"
+                  />
+                </div>
+                <button type="submit" id="admin-save-adsgram-btn" class="btn-primary btn-sm">
+                  Save AdsGram Config
+                </button>
+              </form>
+            </div>
+
+            <div class="console-card">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title">User Directory</h2>
@@ -1245,6 +1357,39 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Telegram Mini App Required Modal for Rewarded Ads -->
+    <div id="modal-tma-ads" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tma-ads-modal-title" hidden>
+      <div class="tg-modal">
+        <div class="modal-header-row">
+          <h2 id="tma-ads-modal-title" class="modal-title">Watch Ad in Telegram Mini App</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-tma-ads" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <p class="modal-desc">
+          Fullscreen rewarded video ads run inside the official Telegram Mini App. Open @MesglyBot in Telegram to watch and earn free coins instantly!
+        </p>
+
+        <div class="stack-actions">
+          <a
+            id="tma-ads-open-link"
+            href="https://t.me/MesglyBot/app"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-primary"
+          >
+            Open in Telegram Mini App
+          </a>
+          <button type="button" class="btn-secondary" data-close-modal="modal-tma-ads">
+            Close
+          </button>
+        </div>
       </div>
     </div>
 

@@ -272,7 +272,7 @@ async function handleReplySubmit(e) {
 
 export async function syncMessagesFromBrain() {
   const uid = getEffectiveUid();
-  if (!uid) {
+  if (!uid || !appState.authToken) {
     appState.messages = [];
     renderMessages();
     return;
