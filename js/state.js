@@ -115,6 +115,7 @@ function normalizeSession(raw = {}) {
     is_connected: Boolean(merged.is_connected || telegramId),
     is_admin: merged.is_admin === true,
     last_spin: toMillis(merged.last_spin),
+    next_spin_at: toMillis(merged.next_spin_at ?? prev.next_spin_at),
     recovery_key: String(merged.recovery_key || prev.recovery_key || '').trim(),
     auth_token: merged.auth_token || merged.token || prev.auth_token || '',
   };

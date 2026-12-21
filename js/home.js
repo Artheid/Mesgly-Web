@@ -44,15 +44,27 @@ export function getRarityForCoins(coins) {
   return { tier: 'Common', cls: 'rarity-common' };
 }
 
-function buildReelItems(winningCoins = null, winningIndex = 34) {
+function resolveRarityInfo(coins, serverRarity) {
+  if (serverRarity) {
+    const clean = String(serverRarity).trim().toLowerCase();
+    if (clean.includes('legend')) return { tier: 'Legendary', cls: 'rarity-legendary' };
+    if (clean.includes('epic')) return { tier: 'Epic', cls: 'rarity-epic' };
+    if (clean.includes('rare')) return { tier: 'Rare', cls: 'rarity-rare' };
+    if (clean.includes('uncommon')) return { tier: 'Uncommon', cls: 'rarity-uncommon' };
+    if (clean.includes('common')) return { tier: 'Common', cls: 'rarity-common' };
+  }
+  return getRarityForCoins(coins);
+}
+
+function buildReelItems(winningCoins = null, winningIndex = 38, serverRarity = null) {
   const items = [];
-  const total = 44;
+  const total = 45;
   for (let i = 0; i < total; i++) {
     if (winningCoins !== null && i === winningIndex) {
-      const rarity = getRarityForCoins(winningCoins);
+      const rarity = resolveRarityInfo(winningCoins, serverRarity);
       items.push({ coins: Number(winningCoins), tier: rarity.tier, cls: rarity.cls, isWin: true });
     } else {
-      const pick = REEL_SLOTS[(i * 5 + 3) % REEL_SLOTS.length];
+      const pick = REEL_SLOTS[Math.floor(Math.random() * REEL_SLOTS.length)];
       items.push({ ...pick, isWin: false });
     }
   }
@@ -99,8 +111,9 @@ function formatRemainingTime(ms) {
 
 export function renderSpin() {
   const session = appState.session;
+  const nextSpinMs = toMillis(session?.next_spin_at);
   const lastSpinMs = toMillis(session?.last_spin);
-  const nextSpinAt = lastSpinMs ? lastSpinMs + DAILY_SPIN_COOLDOWN_MS : 0;
+  const nextSpinAt = nextSpinMs || (lastSpinMs ? lastSpinMs + DAILY_SPIN_COOLDOWN_MS : 0);
   const remaining = nextSpinAt ? Math.max(0, nextSpinAt - Date.now()) : 0;
 
   const btns = [
@@ -162,29 +175,47 @@ function startSpinCountdownTicker() {
   }, 1000);
 }
 
-async function animateReelsToReward(rewardCoins) {
-  const winningIndex = 34;
-  const items = buildReelItems(rewardCoins, winningIndex);
+async function animateReelsToReward(rewardCoins, serverRarity = null) {
+  const winningIndex = 38;
+  const items = buildReelItems(rewardCoins, winningIndex, serverRarity);
   const pairs = getAllReelPairs();
+  if (pairs.length === 0) return;
 
-  pairs.forEach(({ viewport, track }) => {
+  // Step 1: Populate track and hard-reset position with zero transition
+  pairs.forEach(({ track }) => {
     populateReelTrack(track, items);
-    // Force reflow before applying 5s transition
+    track.style.transition = 'none';
+    track.style.transform = 'translateX(0px)';
     void track.offsetWidth;
-    const cards = track.querySelectorAll('.reel-card');
-    const winCard = cards[winningIndex];
-    if (!winCard) return;
-
-    const vpWidth = viewport.clientWidth || 320;
-    const cardLeft = winCard.offsetLeft;
-    const cardWidth = winCard.offsetWidth || 112;
-    const targetOffset = Math.max(0, cardLeft + cardWidth / 2 - vpWidth / 2);
-
-    track.style.transition = 'transform 5s cubic-bezier(0.15, 0.9, 0.2, 1)';
-    track.style.transform = `translateX(-${targetOffset}px)`;
   });
 
-  await new Promise((resolve) => setTimeout(resolve, 5050));
+  // Step 2: Wait two animation frames so compositor commits translateX(0px) before 4.8s slide
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const visibleVpWidth =
+          pairs.find((p) => p.viewport.clientWidth > 0)?.viewport.clientWidth || 320;
+
+        pairs.forEach(({ viewport, track }) => {
+          const cards = track.querySelectorAll('.reel-card');
+          const winCard = cards[winningIndex];
+          if (!winCard) return;
+
+          const vpWidth = viewport.clientWidth || visibleVpWidth;
+          const cardWidth = winCard.offsetWidth || 112;
+          const cardLeft = winCard.offsetLeft || winningIndex * (cardWidth + 10) + 14;
+          const targetOffset = Math.max(0, cardLeft + cardWidth / 2 - vpWidth / 2);
+
+          track.style.transition = 'transform 4.8s cubic-bezier(0.12, 0.85, 0.15, 1)';
+          track.style.transform = `translateX(-${targetOffset}px)`;
+        });
+        resolve();
+      });
+    });
+  });
+
+  // Step 3: Wait full 4.8s transition duration before highlighting winner
+  await new Promise((resolve) => setTimeout(resolve, 4850));
 
   pairs.forEach(({ track }) => {
     const winCard = track.querySelectorAll('.reel-card')[winningIndex];
@@ -205,28 +236,34 @@ export async function handleDailySpin() {
 
   try {
     const res = await executeDailySpin(uid);
-    const reward = Number(res?.reward ?? res?.coins_won ?? res?.won ?? 20);
-    const nextCoins =
-      res?.coins !== undefined
-        ? Number(res.coins)
-        : Number(appState.session?.coins ?? 0) + reward;
-    const lastSpin = res?.last_spin || Date.now();
+    const reward = Number(res?.reward_coins ?? res?.reward ?? res?.coins_won ?? res?.won ?? 20);
+    const serverRarity = res?.rarity || null;
+    const nextCoins = Number(
+      res?.new_balance ??
+        res?.coins ??
+        Number(appState.session?.coins ?? 0) + reward
+    );
+    const nextSpinAt = toMillis(res?.next_spin_at) || Date.now() + DAILY_SPIN_COOLDOWN_MS;
+    const lastSpin = toMillis(res?.last_spin) || nextSpinAt - DAILY_SPIN_COOLDOWN_MS;
 
-    await animateReelsToReward(reward);
+    await animateReelsToReward(reward, serverRarity);
 
     saveSession({
       coins: nextCoins,
       last_spin: lastSpin,
+      next_spin_at: nextSpinAt,
     });
 
-    const rarity = getRarityForCoins(reward);
+    const rarity = resolveRarityInfo(reward, serverRarity);
     showToast(`🎉 You won +${reward} Coins (${rarity.tier})!`);
   } catch (err) {
     showToast(err?.message || 'Spin unavailable right now.', true);
     if (err?.data?.next_spin_at || err?.data?.last_spin) {
+      const nextMs = toMillis(err.data.next_spin_at);
+      const lastMs = toMillis(err.data.last_spin);
       saveSession({
-        last_spin:
-          err.data.last_spin || toMillis(err.data.next_spin_at) - DAILY_SPIN_COOLDOWN_MS,
+        next_spin_at: nextMs || (lastMs ? lastMs + DAILY_SPIN_COOLDOWN_MS : 0),
+        last_spin: lastMs || (nextMs ? nextMs - DAILY_SPIN_COOLDOWN_MS : 0),
       });
     }
   } finally {

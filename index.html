@@ -1432,6 +1432,64 @@
       </div>
     </div>
 
+    <div id="modal-clues" class="modal-backdrop" hidden>
+      <div class="tg-modal">
+        <div class="modal-header-row">
+          <h3 class="modal-title">Sender Clues</h3>
+          <button type="button" class="icon-btn" data-close-modal="modal-clues" aria-label="Close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <div id="clue-msg-preview" class="clue-box"></div>
+        <div id="clue-revealed-box" class="clue-revealed-box" hidden>
+          <span class="clue-revealed-title">Unlocked Hints</span>
+          <div id="clue-revealed-list" class="clue-revealed-list"></div>
+        </div>
+        <div id="clue-options-list" class="clue-options-stack">
+          <button
+            type="button"
+            class="clue-option-btn"
+            data-hint-level="gender_device"
+            data-hint-cost="10"
+          >
+            <div class="clue-option-meta">
+              <strong>Gender / Device</strong>
+              <span>Reveal sender gender tag &amp; device type</span>
+            </div>
+            <span class="clue-option-cost tabular-nums">10 Coins</span>
+          </button>
+          <button
+            type="button"
+            class="clue-option-btn"
+            data-hint-level="relation_city"
+            data-hint-cost="20"
+          >
+            <div class="clue-option-meta">
+              <strong>Relation / City</strong>
+              <span>Reveal relationship clue &amp; approximate city</span>
+            </div>
+            <span class="clue-option-cost tabular-nums">20 Coins</span>
+          </button>
+          <button
+            type="button"
+            class="clue-option-btn"
+            data-hint-level="full_metadata"
+            data-hint-cost="35"
+          >
+            <div class="clue-option-meta">
+              <strong>Full Metadata</strong>
+              <span>Unlock all available sender clues &amp; metadata</span>
+            </div>
+            <span class="clue-option-cost tabular-nums">35 Coins</span>
+          </button>
+        </div>
+        <p id="clue-modal-error" class="alert-error" hidden></p>
+      </div>
+    </div>
+
     <div id="modal-reply" class="modal-backdrop" hidden>
       <div class="tg-modal">
         <div class="modal-header-row">
@@ -1443,6 +1501,7 @@
             </svg>
           </button>
         </div>
+        <p class="modal-desc">Replying anonymously deducts 20 coins.</p>
         <div id="reply-context-preview" class="clue-box"></div>
         <div id="reply-starter-chips" class="prompt-chips-scroll"></div>
         <form id="reply-modal-form" class="form-stack">
@@ -1455,7 +1514,9 @@
             required
           ></textarea>
           <p id="reply-modal-error" class="alert-error" hidden></p>
-          <button type="submit" id="reply-submit-btn" class="btn-primary">Send Reply</button>
+          <button type="submit" id="reply-submit-btn" class="btn-primary">
+            Send Reply (20 Coins)
+          </button>
         </form>
       </div>
     </div>

@@ -263,9 +263,14 @@ export async function fetchRecipientForm(rawTarget) {
 }
 
 export async function sendAnonymousConfession(payload) {
+  const cleanMsg = String(payload?.message || payload?.text || '').trim();
   return apiRequest('/api/web/send', {
     method: 'POST',
-    body: payload,
+    body: {
+      ...payload,
+      message: cleanMsg,
+      text: cleanMsg,
+    },
   });
 }
 
@@ -274,7 +279,7 @@ export async function fetchLiveMessages(uid) {
   if (!id) return [];
   try {
     const data = await apiRequest(`/api/web/inbox?u=${encodeURIComponent(id)}`);
-    return Array.isArray(data) ? data : data.messages || data.inbox || [];
+    return Array.isArray(data) ? data : data.messages || data.inbox || data.items || [];
   } catch (err) {
     if (err.status === 404) {
       const data = await apiRequest(`/api/web/messages?u=${encodeURIComponent(id)}`);
@@ -284,22 +289,32 @@ export async function fetchLiveMessages(uid) {
   }
 }
 
-export async function unlockMessageClue(uid, messageId) {
+export async function unlockMessageClue(uid, messageId, hintLevel = 'gender_device') {
   const id = String(uid || getEffectiveUid() || '').trim();
-  return apiRequest('/api/web/unlock', {
+  return apiRequest('/api/web/unlock-hint', {
     method: 'POST',
-    body: { user_id: id, message_id: messageId },
+    body: {
+      u: id,
+      user_id: id,
+      message_id: messageId,
+      hint_type: hintLevel,
+      tier: hintLevel,
+      level: hintLevel,
+    },
   });
 }
 
 export async function sendMessageReply(uid, messageId, replyText) {
   const id = String(uid || getEffectiveUid() || '').trim();
+  const cleanReply = String(replyText || '').trim();
   return apiRequest('/api/web/reply', {
     method: 'POST',
     body: {
+      u: id,
       user_id: id,
       message_id: messageId,
-      reply: String(replyText || '').trim(),
+      reply: cleanReply,
+      text: cleanReply,
     },
   });
 }

@@ -238,12 +238,69 @@ export async function loadLeaderboardsData() {
   renderLeaderboardView();
 }
 
+let activeConfessionPrompts = [...CONFESSION_STARTER_PROMPTS];
+let confCharLimit = 500;
+
 function applyPromptToConfessionTextarea(promptStr) {
   const textarea = document.getElementById('conf-message');
   if (!textarea) return;
   textarea.value = promptStr;
   textarea.focus();
   textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function renderConfessionPrompts(prompts) {
+  activeConfessionPrompts =
+    Array.isArray(prompts) && prompts.length > 0 ? prompts : [...CONFESSION_STARTER_PROMPTS];
+
+  const promptEl = document.getElementById('conf-prompt-text');
+  const chipsWrap = document.getElementById('conf-prompt-chips');
+  if (promptEl && activeConfessionPrompts[0]) {
+    promptEl.textContent = activeConfessionPrompts[0];
+  }
+
+  if (!chipsWrap) return;
+  chipsWrap.innerHTML = '';
+  activeConfessionPrompts.forEach((promptText) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'prompt-tap-chip';
+    btn.textContent = promptText;
+    btn.addEventListener('click', () => {
+      if (promptEl) promptEl.textContent = promptText;
+      applyPromptToConfessionTextarea(promptText);
+    });
+    chipsWrap.appendChild(btn);
+  });
+}
+
+function renderConfessionTagGroup(containerId, items, attrName, onSelect, includeHiddenDefault = false) {
+  const wrap = document.getElementById(containerId);
+  if (!wrap || !Array.isArray(items) || items.length === 0) return;
+
+  wrap.innerHTML = '';
+  const list = includeHiddenDefault
+    ? [{ label: 'Keep Hidden', value: 'Hidden' }, ...items]
+    : items;
+
+  list.forEach((item, idx) => {
+    const label = String(item?.label || item?.name || item || '').trim();
+    const val = String(item?.value || item?.id || label).trim();
+    if (!label) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `tag-chip${idx === 0 ? ' is-selected' : ''}`;
+    btn.setAttribute(attrName, val);
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      onSelect(val);
+      wrap.querySelectorAll('.tag-chip').forEach((c) => {
+        c.classList.toggle('is-selected', c === btn);
+      });
+    });
+    wrap.appendChild(btn);
+    if (idx === 0) onSelect(val);
+  });
 }
 
 async function loadRecipientForm(targetParam) {
@@ -277,6 +334,40 @@ async function loadRecipientForm(targetParam) {
         user?.is_vip || user?.vip_tier ? 'VIP Verified Inbox ✓' : 'Anonymous Inbox Active';
     }
 
+    if (Number(res?.char_limit) > 0) {
+      confCharLimit = Number(res.char_limit);
+      const msgInput = document.getElementById('conf-message');
+      if (msgInput) {
+        msgInput.setAttribute('maxlength', String(confCharLimit));
+        msgInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+
+    if (Array.isArray(res?.prompts) && res.prompts.length > 0) {
+      renderConfessionPrompts(res.prompts);
+    }
+    if (Array.isArray(res?.tags?.relations) && res.tags.relations.length > 0) {
+      renderConfessionTagGroup(
+        'conf-relation-chips',
+        res.tags.relations,
+        'data-relation',
+        (val) => {
+          selectedRelation = val;
+        }
+      );
+    }
+    if (Array.isArray(res?.tags?.genders) && res.tags.genders.length > 0) {
+      renderConfessionTagGroup(
+        'conf-gender-chips',
+        res.tags.genders,
+        'data-gender',
+        (val) => {
+          selectedGender = val;
+        },
+        true
+      );
+    }
+
     if (loadingEl) loadingEl.hidden = true;
     if (formWrap) formWrap.hidden = false;
   } catch (err) {
@@ -296,25 +387,11 @@ async function initConfessionMode(targetParam) {
   if (confApp) confApp.hidden = false;
 
   const promptEl = document.getElementById('conf-prompt-text');
-  const chipsWrap = document.getElementById('conf-prompt-chips');
   const msgInput = document.getElementById('conf-message');
   const countEl = document.getElementById('conf-char-count');
   const progressEl = document.getElementById('conf-char-progress');
 
-  if (chipsWrap) {
-    chipsWrap.innerHTML = '';
-    CONFESSION_STARTER_PROMPTS.forEach((promptText) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'prompt-tap-chip';
-      btn.textContent = promptText;
-      btn.addEventListener('click', () => {
-        if (promptEl) promptEl.textContent = promptText;
-        applyPromptToConfessionTextarea(promptText);
-      });
-      chipsWrap.appendChild(btn);
-    });
-  }
+  renderConfessionPrompts(CONFESSION_STARTER_PROMPTS);
 
   promptEl?.addEventListener('click', () => {
     applyPromptToConfessionTextarea(promptEl.textContent.trim());
@@ -322,16 +399,19 @@ async function initConfessionMode(targetParam) {
 
   document.getElementById('conf-dice-btn')?.addEventListener('click', () => {
     const current = promptEl?.textContent?.trim() || '';
-    const pool = CONFESSION_STARTER_PROMPTS.filter((p) => p !== current);
-    const next = pool[Math.floor(Math.random() * pool.length)] || CONFESSION_STARTER_PROMPTS[0];
+    const pool = activeConfessionPrompts.filter((p) => p !== current);
+    const next =
+      pool[Math.floor(Math.random() * pool.length)] ||
+      activeConfessionPrompts[0] ||
+      CONFESSION_STARTER_PROMPTS[0];
     if (promptEl) promptEl.textContent = next;
     applyPromptToConfessionTextarea(next);
   });
 
   msgInput?.addEventListener('input', () => {
     const len = msgInput.value.length;
-    if (countEl) countEl.textContent = `${len} / 800`;
-    if (progressEl) progressEl.style.width = `${Math.min(100, (len / 800) * 100)}%`;
+    if (countEl) countEl.textContent = `${len} / ${confCharLimit}`;
+    if (progressEl) progressEl.style.width = `${Math.min(100, (len / confCharLimit) * 100)}%`;
   });
 
   document.querySelectorAll('#conf-relation-chips .tag-chip').forEach((chip) => {
