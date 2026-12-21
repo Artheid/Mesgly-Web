@@ -4,295 +4,80 @@ import {
   getEffectiveUid,
   getSecretLink,
   isDefaultPlaceholderName,
+  toMillis,
   copyText,
+  showToast,
   openModal,
   closeModal,
-  showToast,
 } from './config.js';
 import { executeDailySpin } from './api.js';
-import { completeOnboardingRegistration, saveSession } from './state.js';
-
-const REEL_CARD_SAMPLES = [
-  5, 10, 15, 20, 25, 45, 60, 85, 100, 120, 160, 210, 250, 290, 360, 420, 465, 500,
-];
-const REEL_TOTAL_CARDS = 45;
-const REEL_WIN_INDEX = 36;
+import { saveSession, completeOnboardingRegistration } from './state.js';
+import { generateQrSvg } from './qr.js';
 
 let spinCountdownTimer = null;
-let onOnboardingCompleteCallback = null;
+let isSpinning = false;
+let onProfileCreatedCallback = null;
+let hasPromptedOnboarding = false;
 
-function getRarityForCoins(coins) {
-  const val = Number(coins || 0);
-  if (val <= 20) return { label: 'Common', cls: 'rarity-common' };
-  if (val <= 100) return { label: 'Uncommon', cls: 'rarity-uncommon' };
-  if (val <= 250) return { label: 'Rare', cls: 'rarity-rare' };
-  if (val <= 450) return { label: 'Epic', cls: 'rarity-epic' };
-  return { label: 'Legendary', cls: 'rarity-legendary' };
+const REEL_SLOTS = [
+  { coins: 5, tier: 'Common', cls: 'rarity-common' },
+  { coins: 10, tier: 'Common', cls: 'rarity-common' },
+  { coins: 15, tier: 'Common', cls: 'rarity-common' },
+  { coins: 20, tier: 'Common', cls: 'rarity-common' },
+  { coins: 35, tier: 'Uncommon', cls: 'rarity-uncommon' },
+  { coins: 60, tier: 'Uncommon', cls: 'rarity-uncommon' },
+  { coins: 90, tier: 'Uncommon', cls: 'rarity-uncommon' },
+  { coins: 120, tier: 'Rare', cls: 'rarity-rare' },
+  { coins: 180, tier: 'Rare', cls: 'rarity-rare' },
+  { coins: 240, tier: 'Rare', cls: 'rarity-rare' },
+  { coins: 300, tier: 'Epic', cls: 'rarity-epic' },
+  { coins: 400, tier: 'Epic', cls: 'rarity-epic' },
+  { coins: 500, tier: 'Legendary', cls: 'rarity-legendary' },
+];
+
+export function getRarityForCoins(coins) {
+  const c = Number(coins || 0);
+  if (c >= 451) return { tier: 'Legendary', cls: 'rarity-legendary' };
+  if (c >= 251) return { tier: 'Epic', cls: 'rarity-epic' };
+  if (c >= 101) return { tier: 'Rare', cls: 'rarity-rare' };
+  if (c >= 21) return { tier: 'Uncommon', cls: 'rarity-uncommon' };
+  return { tier: 'Common', cls: 'rarity-common' };
 }
 
-function createReelCard(coins, idx) {
-  const rarity = getRarityForCoins(coins);
-  const card = document.createElement('div');
-  card.className = `reel-card ${rarity.cls}`;
-  card.setAttribute('data-reel-idx', String(idx));
-
-  const coinsEl = document.createElement('span');
-  coinsEl.className = 'reel-card-coins tabular-nums';
-  coinsEl.textContent = `🪙 ${coins}`;
-
-  const rarityEl = document.createElement('span');
-  rarityEl.className = 'reel-card-rarity';
-  rarityEl.textContent = `(${rarity.label})`;
-
-  card.append(coinsEl, rarityEl);
-  return card;
+function buildReelItems(winningCoins = null, winningIndex = 34) {
+  const items = [];
+  const total = 44;
+  for (let i = 0; i < total; i++) {
+    if (winningCoins !== null && i === winningIndex) {
+      const rarity = getRarityForCoins(winningCoins);
+      items.push({ coins: Number(winningCoins), tier: rarity.tier, cls: rarity.cls, isWin: true });
+    } else {
+      const pick = REEL_SLOTS[(i * 5 + 3) % REEL_SLOTS.length];
+      items.push({ ...pick, isWin: false });
+    }
+  }
+  return items;
 }
 
-function populateReelTrack(trackEl, winningCoins = null) {
+function populateReelTrack(trackEl, items) {
   if (!trackEl) return;
+  trackEl.innerHTML = '';
   trackEl.style.transition = 'none';
   trackEl.style.transform = 'translateX(0px)';
-  trackEl.innerHTML = '';
 
-  for (let i = 0; i < REEL_TOTAL_CARDS; i += 1) {
-    const val =
-      winningCoins !== null && i === REEL_WIN_INDEX
-        ? Number(winningCoins)
-        : REEL_CARD_SAMPLES[Math.floor(Math.random() * REEL_CARD_SAMPLES.length)];
-    trackEl.appendChild(createReelCard(val, i));
-  }
-}
-
-function ensureReelsInitialized() {
-  if (appState.spinLoading) return;
-  ['home-reel-track', 'spin-reel-track'].forEach((id) => {
-    const track = document.getElementById(id);
-    if (track && track.children.length === 0) {
-      populateReelTrack(track, null);
-    }
+  items.forEach((item) => {
+    const card = document.createElement('div');
+    card.className = `reel-card ${item.cls}`;
+    card.innerHTML = `
+      <span class="reel-card-coins">🪙 ${item.coins}</span>
+      <span class="reel-card-rarity">${item.tier}</span>
+    `;
+    trackEl.appendChild(card);
   });
 }
 
-function getSpinCooldownInfo() {
-  const now = Date.now();
-  const nextSpinAt = Number(
-    appState.session?.next_spin_at ?? appState.profileData?.next_spin_at ?? 0
-  );
-  if (nextSpinAt > now) {
-    return {
-      ready: false,
-      remainingMs: nextSpinAt - now,
-    };
-  }
-
-  const lastSpin = Number(
-    appState.profileData?.last_spin ??
-      appState.profileData?.last_spin_at ??
-      appState.session?.last_spin_at ??
-      0
-  );
-  if (!lastSpin) return { ready: true, remainingMs: 0 };
-  const elapsed = now - lastSpin;
-  if (elapsed < DAILY_SPIN_COOLDOWN_MS) {
-    return {
-      ready: false,
-      remainingMs: DAILY_SPIN_COOLDOWN_MS - elapsed,
-    };
-  }
-  return { ready: true, remainingMs: 0 };
-}
-
-function formatSpinCountdown(ms) {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
-  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
-  const s = String(totalSec % 60).padStart(2, '0');
-  return `${h}h : ${m}m : ${s}s`;
-}
-
-function stopSpinCountdownTicker() {
-  if (spinCountdownTimer) {
-    window.clearInterval(spinCountdownTimer);
-    spinCountdownTimer = null;
-  }
-}
-
-function applyCountdownUi(remainingMs) {
-  const buttons = [
-    document.getElementById('daily-spin-btn'),
-    document.getElementById('home-spin-btn'),
-  ].filter(Boolean);
-  const statuses = [
-    document.getElementById('spin-status-text'),
-    document.getElementById('home-spin-status'),
-  ].filter(Boolean);
-
-  const label = `⏳ Next Spin in: ${formatSpinCountdown(remainingMs)}`;
-  buttons.forEach((btn) => {
-    btn.disabled = true;
-    const span = btn.querySelector('span');
-    if (span) span.textContent = label;
-  });
-  statuses.forEach((el) => {
-    el.textContent = 'Daily spin unlocks automatically when the timer reaches 00h : 00m : 00s.';
-  });
-}
-
-function startSpinCountdownTicker() {
-  stopSpinCountdownTicker();
-  spinCountdownTimer = window.setInterval(() => {
-    if (appState.spinLoading) return;
-    const { ready, remainingMs } = getSpinCooldownInfo();
-    if (ready || remainingMs <= 0) {
-      stopSpinCountdownTicker();
-      renderSpin();
-      return;
-    }
-    applyCountdownUi(remainingMs);
-  }, 1000);
-}
-
-export function renderHome() {
-  const s = appState.session;
-  const p = appState.profileData;
-  const uid = getEffectiveUid();
-
-  const greetingEl = document.getElementById('home-profile-greeting');
-  const subEl = document.getElementById('home-profile-sub');
-  const createBtn = document.getElementById('home-create-account-btn');
-  const lockNote = document.getElementById('home-profile-lock-note');
-
-  const hasRealName = Boolean(s?.name && !isDefaultPlaceholderName(s.name));
-  if (greetingEl) {
-    greetingEl.textContent = hasRealName
-      ? s.age
-        ? `${s.name} · Age ${s.age}`
-        : s.name
-      : 'Welcome to Mesgly';
-  }
-  if (subEl) {
-    subEl.textContent = hasRealName
-      ? 'Friends see this name when opening your confession link.'
-      : 'Enter your Name to activate your personal 8-digit secret link.';
-  }
-
-  if (createBtn) createBtn.hidden = Boolean(uid);
-  if (lockNote) lockNote.hidden = !Boolean(uid);
-
-  const coins =
-    typeof s?.coins === 'number' ? s.coins : typeof p?.coins === 'number' ? p.coins : null;
-  const msgTotal =
-    appState.messages.length > 0
-      ? appState.messages.length
-      : typeof s?.message_count === 'number'
-        ? s.message_count
-        : typeof p?.total_received === 'number'
-          ? p.total_received
-          : 0;
-
-  const statMsg = document.getElementById('stat-messages');
-  const statCoins = document.getElementById('stat-coins');
-
-  if (statMsg) {
-    statMsg.textContent = appState.isRegistering ? '—' : String(msgTotal);
-  }
-  if (statCoins) {
-    statCoins.textContent =
-      appState.isRegistering ? '—' : typeof coins === 'number' ? String(coins) : '0';
-  }
-
-  const link = getSecretLink();
-  const linkInput = document.getElementById('secret-link-input');
-  const copyBtn = document.getElementById('copy-link-btn');
-  const previewBtn = document.getElementById('open-test-link-btn');
-
-  if (linkInput) {
-    linkInput.value = link;
-    if (!link) {
-      linkInput.placeholder = appState.isRegistering
-        ? 'Creating your 8-digit link...'
-        : 'Enter your Name above to create your 8-digit link...';
-    }
-  }
-  if (copyBtn) copyBtn.disabled = !link;
-  if (previewBtn) previewBtn.disabled = !link;
-
-  renderSpin();
-}
-
-export function renderSpin() {
-  ensureReelsInitialized();
-
-  const buttons = [
-    document.getElementById('daily-spin-btn'),
-    document.getElementById('home-spin-btn'),
-  ].filter(Boolean);
-  const statuses = [
-    document.getElementById('spin-status-text'),
-    document.getElementById('home-spin-status'),
-  ].filter(Boolean);
-
-  if (buttons.length === 0) return;
-
-  const uid = getEffectiveUid();
-  if (!uid) {
-    stopSpinCountdownTicker();
-    buttons.forEach((btn) => {
-      btn.disabled = true;
-      const span = btn.querySelector('span');
-      if (span) span.textContent = '🎡 SPIN NOW';
-    });
-    statuses.forEach((el) => {
-      el.textContent = 'Set your Name first to unlock Daily Lucky Spin.';
-    });
-    return;
-  }
-
-  if (appState.spinLoading) {
-    stopSpinCountdownTicker();
-    buttons.forEach((btn) => {
-      btn.disabled = true;
-      const span = btn.querySelector('span');
-      if (span) span.textContent = '🎡 Spinning Reel...';
-    });
-    statuses.forEach((el) => {
-      el.textContent = 'Rolling the Lucky Card Reel...';
-    });
-    return;
-  }
-
-  const { ready, remainingMs } = getSpinCooldownInfo();
-  if (!ready && remainingMs > 0) {
-    applyCountdownUi(remainingMs);
-    startSpinCountdownTicker();
-    return;
-  }
-
-  stopSpinCountdownTicker();
-  buttons.forEach((btn) => {
-    btn.disabled = false;
-    const span = btn.querySelector('span');
-    if (span) span.textContent = '🎡 SPIN NOW';
-  });
-  statuses.forEach((el) => {
-    el.textContent = 'Win 0–500 Coins every 24 hours.';
-  });
-}
-
-async function handleDailySpin() {
-  const uid = getEffectiveUid();
-  if (!uid || appState.spinLoading) return;
-
-  const { ready } = getSpinCooldownInfo();
-  if (!ready) {
-    renderSpin();
-    return;
-  }
-
-  appState.spinLoading = true;
-  renderSpin();
-
-  const reelPairs = [
+function getAllReelPairs() {
+  return [
     {
       viewport: document.getElementById('home-reel-viewport'),
       track: document.getElementById('home-reel-track'),
@@ -301,186 +86,310 @@ async function handleDailySpin() {
       viewport: document.getElementById('spin-reel-viewport'),
       track: document.getElementById('spin-reel-track'),
     },
-  ].filter((pair) => pair.track && pair.viewport);
+  ].filter((p) => p.viewport && p.track);
+}
+
+function formatRemainingTime(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const hrs = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const secs = String(totalSec % 60).padStart(2, '0');
+  return `${hrs}:${mins}:${secs}`;
+}
+
+export function renderSpin() {
+  const session = appState.session;
+  const lastSpinMs = toMillis(session?.last_spin);
+  const nextSpinAt = lastSpinMs ? lastSpinMs + DAILY_SPIN_COOLDOWN_MS : 0;
+  const remaining = nextSpinAt ? Math.max(0, nextSpinAt - Date.now()) : 0;
+
+  const btns = [
+    document.getElementById('home-spin-btn'),
+    document.getElementById('daily-spin-btn'),
+  ].filter(Boolean);
+
+  const statuses = [document.getElementById('spin-status-text')].filter(Boolean);
+
+  const setBtnLabel = (btn, label) => {
+    const labelEl = btn.querySelector('.btn-label');
+    if (labelEl) labelEl.textContent = label;
+    else btn.textContent = label;
+  };
+
+  if (isSpinning) {
+    btns.forEach((btn) => {
+      btn.disabled = true;
+      setBtnLabel(btn, 'Spinning Reel...');
+    });
+    return;
+  }
+
+  if (appState.needsOnboarding || !getEffectiveUid()) {
+    btns.forEach((btn) => {
+      btn.disabled = false;
+      setBtnLabel(btn, 'Create Profile to Spin');
+    });
+    statuses.forEach((el) => {
+      el.textContent = 'Activate your Mesgly profile to claim daily coins.';
+    });
+    return;
+  }
+
+  if (remaining > 0) {
+    const formatted = formatRemainingTime(remaining);
+    btns.forEach((btn) => {
+      btn.disabled = true;
+      setBtnLabel(btn, `⏳ Next Spin in: ${formatted}`);
+    });
+    statuses.forEach((el) => {
+      el.textContent = `Cooldown active — next daily reward unlocks in ${formatted}`;
+    });
+  } else {
+    btns.forEach((btn) => {
+      btn.disabled = false;
+      setBtnLabel(btn, 'Spin Daily Reel');
+    });
+    statuses.forEach((el) => {
+      el.textContent = 'Ready to spin! Win up to 500 coins once every 24h.';
+    });
+  }
+}
+
+function startSpinCountdownTicker() {
+  if (spinCountdownTimer) clearInterval(spinCountdownTimer);
+  spinCountdownTimer = setInterval(() => {
+    renderSpin();
+  }, 1000);
+}
+
+async function animateReelsToReward(rewardCoins) {
+  const winningIndex = 34;
+  const items = buildReelItems(rewardCoins, winningIndex);
+  const pairs = getAllReelPairs();
+
+  pairs.forEach(({ viewport, track }) => {
+    populateReelTrack(track, items);
+    // Force reflow before applying 5s transition
+    void track.offsetWidth;
+    const cards = track.querySelectorAll('.reel-card');
+    const winCard = cards[winningIndex];
+    if (!winCard) return;
+
+    const vpWidth = viewport.clientWidth || 320;
+    const cardLeft = winCard.offsetLeft;
+    const cardWidth = winCard.offsetWidth || 112;
+    const targetOffset = Math.max(0, cardLeft + cardWidth / 2 - vpWidth / 2);
+
+    track.style.transition = 'transform 5s cubic-bezier(0.15, 0.9, 0.2, 1)';
+    track.style.transform = `translateX(-${targetOffset}px)`;
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 5050));
+
+  pairs.forEach(({ track }) => {
+    const winCard = track.querySelectorAll('.reel-card')[winningIndex];
+    if (winCard) winCard.classList.add('is-winner');
+  });
+}
+
+export async function handleDailySpin() {
+  if (isSpinning) return;
+  const uid = getEffectiveUid();
+  if (appState.needsOnboarding || !uid) {
+    openQuickProfileModal();
+    return;
+  }
+
+  isSpinning = true;
+  renderSpin();
 
   try {
     const res = await executeDailySpin(uid);
-    const reward = Number(res.reward ?? res.coins_won ?? 0);
-    const rarity = getRarityForCoins(reward);
+    const reward = Number(res?.reward ?? res?.coins_won ?? res?.won ?? 20);
+    const nextCoins =
+      res?.coins !== undefined
+        ? Number(res.coins)
+        : Number(appState.session?.coins ?? 0) + reward;
+    const lastSpin = res?.last_spin || Date.now();
 
-    reelPairs.forEach(({ viewport, track }) => {
-      populateReelTrack(track, reward);
-      void track.offsetWidth;
+    await animateReelsToReward(reward);
 
-      const targetCard = track.querySelector(`[data-reel-idx="${REEL_WIN_INDEX}"]`);
-      const viewportW = viewport.clientWidth || 320;
-      const cardOffsetLeft = targetCard ? targetCard.offsetLeft : REEL_WIN_INDEX * 122 + 14;
-      const cardW = targetCard?.offsetWidth || 112;
-      const centerTranslate = viewportW / 2 - (cardOffsetLeft + cardW / 2);
-
-      track.style.transition = 'transform 5s cubic-bezier(0.15, 0.9, 0.2, 1)';
-      track.style.transform = `translateX(${centerTranslate}px)`;
+    saveSession({
+      coins: nextCoins,
+      last_spin: lastSpin,
     });
 
-    window.setTimeout(() => {
-      reelPairs.forEach(({ track }) => {
-        track.querySelector(`[data-reel-idx="${REEL_WIN_INDEX}"]`)?.classList.add('is-winner');
-      });
-
-      if (appState.session) {
-        const nextCoins =
-          typeof res.coins === 'number'
-            ? res.coins
-            : typeof res.balance === 'number'
-              ? res.balance
-              : (appState.session.coins || 0) + reward;
-        saveSession({
-          ...appState.session,
-          coins: nextCoins,
-          last_spin_at: Date.now(),
-          next_spin_at: Number(res.next_spin_at || Date.now() + DAILY_SPIN_COOLDOWN_MS),
-        });
-      }
-
-      appState.spinLoading = false;
-      renderHome();
-      showToast(`Lucky Spin won +${reward} Coins (${rarity.label})!`);
-    }, 5050);
+    const rarity = getRarityForCoins(reward);
+    showToast(`🎉 You won +${reward} Coins (${rarity.tier})!`);
   } catch (err) {
-    appState.spinLoading = false;
+    showToast(err?.message || 'Spin unavailable right now.', true);
+    if (err?.data?.next_spin_at || err?.data?.last_spin) {
+      saveSession({
+        last_spin:
+          err.data.last_spin || toMillis(err.data.next_spin_at) - DAILY_SPIN_COOLDOWN_MS,
+      });
+    }
+  } finally {
+    isSpinning = false;
     renderSpin();
-    showToast(err.message || 'Lucky Spin unavailable right now.', true);
+    renderHome();
   }
+}
+
+export function renderHome() {
+  const session = appState.session;
+  const uid = getEffectiveUid(session);
+  const hasProfile = Boolean(uid) && !isDefaultPlaceholderName(session?.name);
+
+  const statMsgEl = document.getElementById('stat-messages');
+  const statCoinsEl = document.getElementById('stat-coins');
+  if (statMsgEl) {
+    statMsgEl.textContent = String(
+      Math.max(Number(session?.total_received ?? 0), appState.messages.length)
+    );
+  }
+  if (statCoinsEl) {
+    statCoinsEl.textContent = String(Number(session?.coins ?? 0));
+  }
+
+  const linkInput = document.getElementById('secret-link-input');
+  const secretLink = hasProfile ? getSecretLink(session) : '';
+  if (linkInput) {
+    linkInput.value = secretLink || 'Complete profile to generate link';
+  }
+
+  renderSpin();
 }
 
 export function openQuickProfileModal() {
-  // Strictly lock editing out of Home/Settings once registered; post-onboarding edits happen only via /profile
-  if (appState.session && !appState.needsOnboarding) {
-    return;
-  }
   const nameInput = document.getElementById('quick-profile-name');
   const ageInput = document.getElementById('quick-profile-age');
   const errEl = document.getElementById('quick-profile-error');
-
-  if (nameInput) nameInput.value = '';
-  if (ageInput) ageInput.value = '';
   if (errEl) {
-    errEl.textContent = '';
     errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  if (nameInput && !isDefaultPlaceholderName(appState.session?.name)) {
+    nameInput.value = appState.session.name;
+  }
+  if (ageInput && appState.session?.age) {
+    ageInput.value = String(appState.session.age);
   }
   openModal('modal-quick-profile');
-  window.setTimeout(() => nameInput?.focus(), 60);
+  setTimeout(() => nameInput?.focus(), 60);
 }
 
 export function maybePromptQuickProfile() {
-  if (!appState.needsOnboarding || getEffectiveUid()) return;
-  openQuickProfileModal();
+  if (hasPromptedOnboarding) return;
+  if (appState.needsOnboarding) {
+    hasPromptedOnboarding = true;
+    openQuickProfileModal();
+  }
 }
 
-async function handleQuickProfileSubmit(e) {
-  e.preventDefault();
+async function handleQuickProfileSubmit(event) {
+  event.preventDefault();
   const nameInput = document.getElementById('quick-profile-name');
   const ageInput = document.getElementById('quick-profile-age');
   const errEl = document.getElementById('quick-profile-error');
   const saveBtn = document.getElementById('quick-profile-save-btn');
 
-  const name = (nameInput?.value || '').trim();
-  const rawAge = (ageInput?.value || '').trim();
+  const name = nameInput?.value.trim() || '';
+  const age = ageInput?.value.trim() || '';
 
-  if (errEl) errEl.hidden = true;
-  if (name.length < 2 || isDefaultPlaceholderName(name)) {
-    if (errEl) {
-      errEl.textContent = 'Enter your name or nickname (at least 2 characters).';
-      errEl.hidden = false;
-    }
-    nameInput?.focus();
-    return;
-  }
-
-  let age = null;
-  if (rawAge) {
-    const parsedAge = Number(rawAge);
-    if (!Number.isInteger(parsedAge) || parsedAge < 10 || parsedAge > 120) {
-      if (errEl) {
-        errEl.textContent = 'Age must be between 10 and 120 (or leave blank).';
-        errEl.hidden = false;
-      }
-      ageInput?.focus();
-      return;
-    }
-    age = parsedAge;
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
   }
 
   if (saveBtn) {
     saveBtn.disabled = true;
-    saveBtn.textContent = 'Creating Link...';
+    saveBtn.textContent = 'Creating Profile...';
   }
+
   try {
     await completeOnboardingRegistration({ name, age });
     closeModal('modal-quick-profile');
-    showToast('Welcome! Your personal 8-digit secret link is ready.');
-    if (typeof onOnboardingCompleteCallback === 'function') {
-      onOnboardingCompleteCallback();
+    showToast('Welcome to Mesgly! Your secret link is ready.');
+    renderHome();
+    if (typeof onProfileCreatedCallback === 'function') {
+      await onProfileCreatedCallback();
     }
   } catch (err) {
     if (errEl) {
-      errEl.textContent = err.message || 'Could not create your profile right now.';
+      errEl.textContent = err?.message || 'Could not create profile.';
       errEl.hidden = false;
     }
   } finally {
     if (saveBtn) {
       saveBtn.disabled = false;
-      saveBtn.textContent = 'Create My Secret Link';
+      saveBtn.textContent = 'Activate My Inbox';
     }
   }
 }
 
-export function initHome({ onRetryRegistration, onOnboardingComplete } = {}) {
-  onOnboardingCompleteCallback = onOnboardingComplete || onRetryRegistration || null;
+function openShareModal() {
+  const uid = getEffectiveUid();
+  const link = getSecretLink();
+  if (!uid || !link || appState.needsOnboarding) {
+    openQuickProfileModal();
+    return;
+  }
 
-  document.getElementById('home-create-account-btn')?.addEventListener('click', openQuickProfileModal);
-  document.getElementById('quick-profile-form')?.addEventListener('submit', handleQuickProfileSubmit);
+  const qrBox = document.getElementById('share-qr-box');
+  const previewEl = document.getElementById('share-link-preview');
+  const waLink = document.getElementById('share-whatsapp-link');
+  const fbLink = document.getElementById('share-facebook-link');
 
-  document.getElementById('copy-link-btn')?.addEventListener('click', () => {
+  if (qrBox) qrBox.innerHTML = generateQrSvg(link);
+  if (previewEl) previewEl.textContent = link;
+  if (waLink) {
+    const text = `Send me an anonymous confession on Mesgly: ${link}`;
+    waLink.setAttribute('href', `https://wa.me/?text=${encodeURIComponent(text)}`);
+  }
+  if (fbLink) {
+    fbLink.setAttribute(
+      'href',
+      `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link)}`
+    );
+  }
+
+  openModal('modal-share');
+}
+
+export function initHome({ onProfileCreated } = {}) {
+  onProfileCreatedCallback = onProfileCreated || null;
+
+  // Populate initial idle reel tracks so spinner looks ready immediately
+  const initialItems = buildReelItems();
+  getAllReelPairs().forEach(({ track }) => populateReelTrack(track, initialItems));
+
+  document
+    .getElementById('quick-profile-form')
+    ?.addEventListener('submit', handleQuickProfileSubmit);
+
+  document.getElementById('copy-link-btn')?.addEventListener('click', async () => {
     const link = getSecretLink();
-    if (link) copyText(link, 'Secret link copied!');
+    if (!link) {
+      openQuickProfileModal();
+      return;
+    }
+    const ok = await copyText(link);
+    showToast(ok ? 'Link copied!' : 'Failed to copy link.', !ok);
   });
 
-  document.getElementById('open-test-link-btn')?.addEventListener('click', () => {
-    const id = getEffectiveUid();
-    if (id) window.location.assign(`./?u=${encodeURIComponent(id)}`);
+  document.getElementById('share-link-btn')?.addEventListener('click', openShareModal);
+
+  document.getElementById('share-modal-copy-btn')?.addEventListener('click', async () => {
+    const link = getSecretLink();
+    if (!link) return;
+    const ok = await copyText(link);
+    showToast(ok ? 'Link copied!' : 'Failed to copy link.', !ok);
   });
 
-  document.querySelectorAll('.quick-target-form-js').forEach((form) => {
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const input = form.querySelector('input');
-      let raw = input ? input.value.trim() : '';
-      if (/^https?:\/\//i.test(raw)) {
-        try {
-          const parsed = new URL(raw);
-          const param =
-            parsed.searchParams.get('u') ||
-            parsed.searchParams.get('uid') ||
-            parsed.searchParams.get('start') ||
-            parsed.searchParams.get('startapp') ||
-            '';
-          if (param) raw = param;
-        } catch {
-          // Keep raw string
-        }
-      }
-      raw = raw.replace(/^ref_/i, '').replace(/^@+/, '').trim();
-      if (!raw) {
-        showToast('Enter a recipient ID or @username.', true);
-        return;
-      }
-      window.location.assign(`./?u=${encodeURIComponent(raw)}`);
-    });
-  });
-
-  document.getElementById('daily-spin-btn')?.addEventListener('click', handleDailySpin);
   document.getElementById('home-spin-btn')?.addEventListener('click', handleDailySpin);
+  document.getElementById('daily-spin-btn')?.addEventListener('click', handleDailySpin);
 
-  ensureReelsInitialized();
+  startSpinCountdownTicker();
+  renderHome();
 }

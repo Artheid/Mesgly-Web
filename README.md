@@ -1,41 +1,24 @@
-# Mesgly-Web
+# Mesgly Web
 
-Clean, minimalist frontend client for the **Mesgly** anonymous messaging platform by **Artheid Studio**.
+Production web companion and Telegram Mini App frontend for **Mesgly** (`https://mesgly.artheid.workers.dev`) by **Artheid Studio**.
 
-- **Production Web Client**: `https://mesgly.artheid.workers.dev`
-- **Official Bot Companion**: [@MesglyBot](https://t.me/MesglyBot)
-- **Privacy Policy**: [Privacy Docs](https://support.artheid.workers.dev/pages/docs?id=doc_mesgly_privacy)
-- **Terms of Service**: [Terms Docs](https://support.artheid.workers.dev/pages/docs?id=doc_mesgly_terms)
-- **Studio Contact**: `artheidstudio@gmail.com`
+## Architecture
+- `index.html` — Single-page application shell with anonymous confession form (`/?u=TARGET_ID`), slide-out navigation drawer, and modular dashboards.
+- `css/main.css`, `css/nav.css`, `css/cards.css`, `css/chat.css` — Deep OLED dark theme, responsive navigation drawer, hero horizontal card reel spinner, and Telegram-inspired chat canvas.
+- `js/config.js` — Application constants, state store, modal helpers, and silent Brain endpoint configuration.
+- `js/api.js` — REST client with CORS handling and dev proxy fallback.
+- `js/state.js` — Persistent session store (`localStorage` + IndexedDB), TMA auto-login, and onboarding registration.
+- `js/nav.js` — View router, top bar, drawer synchronization, leaderboard, and confession send flow.
+- `js/home.js` — Dashboard home, onboarding modal, hero horizontal card reel spinner, and live cooldown countdown.
+- `js/messages.js` — Secret inbox filters, clue unlocker, and reply modal with 1-tap starter chips.
+- `js/chat.js` — Interactive MesglyBot chat interface, slash-command sheet, and `/profile` editor.
+- `js/shop.js` — Coins & VIP store with bKash/Nagad checkout and order history.
+- `js/adsgram.js` — Opt-in fullscreen AdsGram TMA rewarded ad flow and cooldown timer.
+- `js/auth.js` — Settings profile view and 2-step 6-box Telegram OTP account linking.
+- `js/admin.js` — Gated Master Admin panel for order approvals, user management, store config, and AdsGram controls.
+- `js/firebase.js` — Public Firestore catalog fallback reader.
 
-## Modular Repository Architecture
-
-```text
-Mesgly-Web/
-├── index.html          # Semantic HTML5 shell, fixed topbar, sliding drawer & send card (?u=)
-├── css/
-│   ├── main.css        # Google Flow deep OLED dark palette (#0b0b0e), grid utilities & zero overflow
-│   ├── nav.css         # Top bar, sliding drawer menu, verified badge & drawer footer
-│   ├── cards.css       # Hero horizontal card reel, 1-tap prompt chips, store, admin & modals
-│   └── chat.css        # Edge-to-edge Telegram Web chat canvas, bubbles & [/] command sheet
-├── js/
-│   ├── config.js               # Silent internal API constant, constants & shared state
-│   ├── firebase.js             # Firestore SDK initialization & catalog fallback
-│   ├── api.js                  # Live CORS-safe fetch engine
-│   ├── state.js                # Onboarding-gated 8-digit Web ID, TMA auto-login & localStorage persistence
-│   ├── nav.js                  # View router, drawer toggle & 1-tap autofill confession sender (?u=)
-│   ├── home.js                 # Hero Horizontal Card Reel spinner, live countdown & onboarding flow
-│   ├── messages.js             # Anonymous inbox, sender clue unlocker & 1-tap starter replies
-│   ├── chat.js                 # Pure Telegram Web bot chat, [/] sheet & /profile Name/Age editor
-│   ├── shop.js                 # Live Coin/VIP packages, live payment numbers & TrxID orders
-│   ├── adsgram.js              # Opt-in Telegram Mini App rewarded video ads & cooldown timer
-│   ├── auth.js                 # 2-step Telegram OTP handshake & admin unlock
-│   └── admin.js                # Master Admin Panel with 1-click Delete/Ban/Unban/Coins controls
-├── firebase-applet-config.json # Provisioned Firebase project & Firestore database config
-├── firebase-blueprint.json     # Firestore entities and collection schema blueprint
-├── firestore.rules             # Hardened Firestore security rules
-├── LICENSE                     # MIT License (Copyright (c) 2026 Artheid Studio)
-└── README.md
-```
-
-Powered by MesglyBot | Copyright © 2026 Artheid Studio. All rights reserved.
+## Commands
+- `npm run dev` — Local development server on port 3000
+- `npm run build` — Production bundle via Vite
+- `npm run lint` — TypeScript check

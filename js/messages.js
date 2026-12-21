@@ -1,344 +1,279 @@
 import {
   appState,
+  PREF_COMPACT_KEY,
+  REPLY_STARTER_CHIPS,
   getEffectiveUid,
   formatDateTime,
+  showToast,
   openModal,
   closeModal,
-  showToast,
-  createErrorCopyButton,
 } from './config.js';
 import { fetchLiveMessages, unlockMessageClue, sendMessageReply } from './api.js';
 import { saveSession } from './state.js';
 
-function getMessageClues(msg) {
-  return msg.clues && typeof msg.clues === 'object' ? msg.clues : msg;
+let activeReplyMessageId = null;
+
+function isMessageUnlocked(msg) {
+  return Boolean(msg?.is_unlocked || msg?.unlocked || msg?.clues_unlocked);
 }
 
-function isClueUnlocked(msg) {
-  if (typeof msg.is_unlocked === 'boolean') return msg.is_unlocked;
-  const c = getMessageClues(msg);
-  return Boolean(c.gender || c.tag_gender || c.device || c.city || c.relation || c.tag_relation);
+function renderReplyStarterChips() {
+  const wrap = document.getElementById('reply-starter-chips');
+  const input = document.getElementById('reply-text-input');
+  if (!wrap || !input) return;
+
+  wrap.innerHTML = '';
+  REPLY_STARTER_CHIPS.forEach((chipText) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'prompt-tap-chip';
+    btn.textContent = chipText;
+    btn.addEventListener('click', () => {
+      input.value = chipText;
+      input.focus();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    wrap.appendChild(btn);
+  });
 }
 
-function renderMessagesSkeleton(container) {
-  container.innerHTML = '';
-  for (let i = 0; i < 3; i += 1) {
-    const card = document.createElement('div');
-    card.className = 'console-card skeleton-pack';
-    card.innerHTML =
-      '<div class="skeleton-bar w-45 shimmer"></div><div class="skeleton-bar w-75 shimmer"></div><div class="skeleton-btn shimmer"></div>';
-    container.appendChild(card);
-  }
-}
-
-function updateDrawerInboxBadge() {
-  const countEl = document.getElementById('nav-msg-count');
-  if (countEl) {
-    countEl.textContent = String(appState.messages.length);
-  }
-}
-
-export function renderMessages(errorMsg = '') {
+export function renderMessages() {
   const listEl = document.getElementById('messages-list');
+  const navCountEl = document.getElementById('nav-msg-count');
+
+  const allMessages = Array.isArray(appState.messages) ? appState.messages : [];
+  if (navCountEl) {
+    navCountEl.textContent = String(allMessages.length);
+    navCountEl.hidden = allMessages.length === 0;
+  }
+
   if (!listEl) return;
+  listEl.classList.toggle('is-compact-inbox', localStorage.getItem(PREF_COMPACT_KEY) === 'true');
 
-  updateDrawerInboxBadge();
-
-  if (appState.messagesLoading) {
-    renderMessagesSkeleton(listEl);
-    return;
-  }
-
-  listEl.innerHTML = '';
-
-  if (errorMsg) {
-    const card = document.createElement('div');
-    card.className = 'console-card empty-state';
-    const title = document.createElement('h3');
-    title.className = 'state-title';
-    title.textContent = 'Unable to load messages';
-    const desc = document.createElement('p');
-    desc.className = 'state-desc allow-copy';
-    desc.textContent = errorMsg;
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-tonal btn-sm';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', syncMessagesFromBrain);
-    const copyBtn = createErrorCopyButton(errorMsg);
-    card.append(title, desc, retryBtn, copyBtn);
-    listEl.appendChild(card);
-    return;
-  }
-
-  const filter = appState.msgFilter || 'all';
-  const filtered = appState.messages.filter((msg) => {
-    const unlocked = isClueUnlocked(msg);
-    if (filter === 'unlocked') return unlocked;
-    if (filter === 'locked') return !unlocked;
+  const filter = appState.messageFilter || 'all';
+  const filtered = allMessages.filter((m) => {
+    if (filter === 'unlocked') return isMessageUnlocked(m);
+    if (filter === 'locked') return !isMessageUnlocked(m);
     return true;
   });
 
   if (filtered.length === 0) {
-    const card = document.createElement('div');
-    card.className = 'console-card empty-state';
-    const title = document.createElement('h3');
-    title.className = 'state-title';
-    title.textContent =
-      filter === 'all' ? 'No messages yet' : `No ${filter} messages found`;
-    const desc = document.createElement('p');
-    desc.className = 'state-desc';
-    desc.textContent =
-      'Share your 8-digit secret link from Home to start receiving anonymous confessions.';
-    card.append(title, desc);
-    listEl.appendChild(card);
+    const emptyMsg =
+      filter === 'all'
+        ? 'No messages yet. Share your link to start!'
+        : `No ${filter} messages yet. Switch tabs or share your link to receive more.`;
+    listEl.innerHTML = `
+      <div class="console-card empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="m3 7 9 6 9-6" />
+          </svg>
+        </div>
+        <p class="state-title">Inbox is empty</p>
+        <p class="state-desc">${emptyMsg}</p>
+      </div>
+    `;
     return;
   }
 
+  listEl.innerHTML = '';
   filtered.forEach((msg) => {
-    const unlocked = isClueUnlocked(msg);
-    const clues = getMessageClues(msg);
+    const unlocked = isMessageUnlocked(msg);
+    const msgId = String(msg.id || msg.message_id || msg._id || '');
     const card = document.createElement('article');
     card.className = 'console-card message-card';
 
-    const topRow = document.createElement('div');
-    topRow.className = 'message-top';
-
-    const statusBadge = document.createElement('span');
-    statusBadge.className = 'mono-code';
-    statusBadge.textContent = unlocked ? 'Clues Unlocked' : 'Anonymous Message';
-
-    const timeSpan = document.createElement('span');
-    timeSpan.textContent = formatDateTime(msg.createdAt || msg.created_at || msg.timestamp);
-
-    topRow.append(statusBadge, timeSpan);
-    card.appendChild(topRow);
+    const top = document.createElement('div');
+    top.className = 'message-top';
+    top.innerHTML = `
+      <span>${unlocked ? '🔓 Clue Unlocked' : '🔒 Clues Locked'}</span>
+      <span>${formatDateTime(msg.created_at)}</span>
+    `;
+    card.appendChild(top);
 
     if (msg.prompt) {
       const promptEl = document.createElement('p');
       promptEl.className = 'message-prompt-label';
-      promptEl.textContent = msg.prompt;
+      promptEl.textContent = String(msg.prompt);
       card.appendChild(promptEl);
     }
 
     const bodyEl = document.createElement('p');
     bodyEl.className = 'message-body-text allow-copy';
-    bodyEl.textContent = msg.message || msg.text || '';
+    bodyEl.textContent = String(msg.message || msg.text || '');
     card.appendChild(bodyEl);
 
     if (unlocked) {
       const clueBox = document.createElement('div');
       clueBox.className = 'clue-box';
       const parts = [];
-      const genderVal = clues.gender || clues.tag_gender || msg.tag_gender || msg.gender;
-      const relationVal =
-        clues.relation || clues.tag_relation || clues.connection || msg.tag_relation || msg.connection;
-      if (clues.nickname || msg.nickname) parts.push(`Nickname: ${clues.nickname || msg.nickname}`);
-      if (genderVal) parts.push(`Gender: ${genderVal}`);
-      if (relationVal) parts.push(`Relation: ${relationVal}`);
-      if (clues.device) parts.push(`Device: ${clues.device}`);
-      if (clues.city) parts.push(`City: ${clues.city}`);
-      clueBox.textContent =
-        parts.length > 0 ? parts.join(' · ') : 'No clue metadata attached.';
+      if (msg.nickname) parts.push(`Hint: ${msg.nickname}`);
+      if (msg.tag_relation) parts.push(`Relation: ${msg.tag_relation}`);
+      if (msg.tag_gender) parts.push(`Gender: ${msg.tag_gender}`);
+      clueBox.textContent = parts.length ? parts.join(' • ') : 'Sender provided no extra tags.';
       card.appendChild(clueBox);
     }
 
     if (msg.reply) {
       const replyBox = document.createElement('div');
-      replyBox.className = 'reply-preview allow-copy';
-      replyBox.textContent = `Reply: ${msg.reply}`;
+      replyBox.className = 'reply-preview';
+      replyBox.textContent = `Your Reply: ${msg.reply}`;
       card.appendChild(replyBox);
     }
 
     const actions = document.createElement('div');
     actions.className = 'message-actions';
 
-    if (!unlocked) {
+    const LOCK_SVG = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
+    const REPLY_SVG = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
+
+    if (!unlocked && msgId) {
       const unlockBtn = document.createElement('button');
       unlockBtn.type = 'button';
-      unlockBtn.className = 'btn-tonal btn-sm';
-      unlockBtn.textContent = appState.session?.is_vip ? 'Unlock Clues (VIP)' : 'Unlock Clues';
-      unlockBtn.addEventListener('click', () => handleUnlockClues(msg, unlockBtn));
+      unlockBtn.className = 'btn-tonal';
+      unlockBtn.innerHTML = `${LOCK_SVG}<span>Unlock Clues (50)</span>`;
+      unlockBtn.addEventListener('click', () => handleUnlockClues(msgId, unlockBtn));
       actions.appendChild(unlockBtn);
     }
 
-    if (!msg.reply) {
+    if (msgId) {
       const replyBtn = document.createElement('button');
       replyBtn.type = 'button';
-      replyBtn.className = 'btn-secondary btn-sm';
-      replyBtn.textContent = 'Reply';
+      replyBtn.className = 'btn-secondary';
+      replyBtn.innerHTML = `${REPLY_SVG}<span>${msg.reply ? 'Edit Reply' : 'Reply'}</span>`;
       replyBtn.addEventListener('click', () => openReplyModal(msg));
       actions.appendChild(replyBtn);
     }
 
-    if (actions.children.length > 0) {
-      card.appendChild(actions);
-    }
-
+    card.appendChild(actions);
     listEl.appendChild(card);
   });
 }
 
-async function handleUnlockClues(msg, btn) {
+export async function handleUnlockClues(messageId, btnEl) {
   const uid = getEffectiveUid();
-  if (!uid || !msg.id) return;
+  if (!uid) return;
 
-  const originalLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Unlocking...';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Unlocking...';
+  }
 
   try {
-    const res = await unlockMessageClue(uid, msg.id);
-    const target = appState.messages.find((item) => item.id === msg.id);
-    if (target) {
-      target.is_unlocked = true;
-      target.clues = res.clues || res;
-    }
+    const res = await unlockMessageClue(uid, messageId);
+    const updated = res?.message || res?.clue || {};
+    appState.messages = appState.messages.map((m) => {
+      const id = String(m.id || m.message_id || m._id || '');
+      if (id !== String(messageId)) return m;
+      return {
+        ...m,
+        ...updated,
+        is_unlocked: true,
+      };
+    });
 
-    if (appState.session && typeof res.balance === 'number') {
-      saveSession({ ...appState.session, coins: res.balance });
+    if (res?.coins !== undefined) {
+      saveSession({ coins: Number(res.coins) });
     }
-
-    renderMessages();
     showToast('Sender clues unlocked!');
+    renderMessages();
   } catch (err) {
-    btn.disabled = false;
-    btn.textContent = originalLabel;
-    showToast(err.message || 'Could not unlock sender clues.', true);
+    showToast(err?.message || 'Not enough coins or unlock failed.', true);
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = 'Unlock Clues (50)';
+    }
   }
 }
 
-const QUICK_REPLY_STARTERS = [
-  'Thanks! Appreciate it ✨',
-  'Haha, tell me who you are! 👀',
-  'That really made my day 💛',
-  'Wait, really?! Let us talk 💬',
-];
-
-function openReplyModal(msg) {
-  appState.replyMessageId = msg.id;
+export function openReplyModal(msg) {
+  activeReplyMessageId = String(msg.id || msg.message_id || msg._id || '');
   const preview = document.getElementById('reply-context-preview');
   const input = document.getElementById('reply-text-input');
-  const chipsWrap = document.getElementById('reply-starter-chips');
   const errEl = document.getElementById('reply-modal-error');
-  if (preview) {
-    preview.textContent = `"${msg.message || msg.text || ''}"`;
-  }
-  if (chipsWrap) {
-    chipsWrap.innerHTML = '';
-    QUICK_REPLY_STARTERS.forEach((starter) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'prompt-tap-chip';
-      btn.textContent = starter;
-      btn.addEventListener('click', () => {
-        if (!input) return;
-        input.value = starter;
-        input.focus();
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      chipsWrap.appendChild(btn);
-    });
-  }
-  if (input) input.value = '';
+
+  if (preview) preview.textContent = String(msg.message || msg.text || '');
+  if (input) input.value = String(msg.reply || '');
   if (errEl) {
-    errEl.textContent = '';
     errEl.hidden = true;
+    errEl.textContent = '';
   }
+
+  renderReplyStarterChips();
   openModal('modal-reply');
+  setTimeout(() => input?.focus(), 60);
 }
 
-async function handleReplySubmit(e) {
-  e.preventDefault();
+async function handleReplySubmit(event) {
+  event.preventDefault();
   const uid = getEffectiveUid();
-  const msgId = appState.replyMessageId;
   const input = document.getElementById('reply-text-input');
   const errEl = document.getElementById('reply-modal-error');
   const submitBtn = document.getElementById('reply-submit-btn');
-  const replyText = input ? input.value.trim() : '';
 
-  if (errEl) errEl.hidden = true;
-  if (!uid || !msgId || !replyText) {
-    if (errEl) {
-      errEl.textContent = 'Write a reply message before sending.';
-      errEl.hidden = false;
-    }
-    return;
+  const replyText = input?.value.trim() || '';
+  if (!uid || !activeReplyMessageId || !replyText) return;
+
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Sending...';
   }
 
-  if (submitBtn) submitBtn.disabled = true;
-
   try {
-    const res = await sendMessageReply(uid, msgId, replyText);
-    const target = appState.messages.find((item) => item.id === msgId);
-    if (target) {
-      target.reply = res.reply || replyText;
-    }
-
-    if (appState.session && typeof res.balance === 'number') {
-      saveSession({ ...appState.session, coins: res.balance });
-    }
-
+    await sendMessageReply(uid, activeReplyMessageId, replyText);
+    appState.messages = appState.messages.map((m) => {
+      const id = String(m.id || m.message_id || m._id || '');
+      return id === activeReplyMessageId ? { ...m, reply: replyText } : m;
+    });
     closeModal('modal-reply');
-    renderMessages();
     showToast('Reply sent!');
+    renderMessages();
   } catch (err) {
-    const msg = err.message || 'Failed to send reply.';
     if (errEl) {
-      errEl.textContent = msg;
+      errEl.textContent = err?.message || 'Could not send reply.';
       errEl.hidden = false;
     }
-    showToast(msg, true);
   } finally {
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Send Reply';
+    }
   }
 }
 
 export async function syncMessagesFromBrain() {
   const uid = getEffectiveUid();
-  if (!uid || !appState.authToken) {
-    appState.messages = [];
-    renderMessages();
-    return;
-  }
-
-  appState.messagesLoading = true;
-  renderMessages();
-
+  if (!uid || appState.needsOnboarding) return [];
   try {
-    const res = await fetchLiveMessages(uid);
-    appState.messages = Array.isArray(res.messages) ? res.messages : [];
-    appState.messagesLoading = false;
-    if (appState.session) {
-      const count = typeof res.count === 'number' ? res.count : appState.messages.length;
-      if (count !== appState.session.message_count) {
-        saveSession({ ...appState.session, message_count: count });
-      }
-    }
+    const list = await fetchLiveMessages(uid);
+    appState.messages = Array.isArray(list) ? list : [];
     renderMessages();
-  } catch (err) {
-    appState.messagesLoading = false;
-    if (err.isNotFound) {
-      appState.messages = [];
-      renderMessages();
-      return;
-    }
-    const msg = err.message || 'Could not load inbox messages.';
-    showToast(msg, true);
-    renderMessages(msg);
+    return appState.messages;
+  } catch {
+    return appState.messages;
   }
 }
 
 export function initMessages() {
   document.querySelectorAll('[data-msg-filter]').forEach((tab) => {
     tab.addEventListener('click', () => {
-      appState.msgFilter = tab.getAttribute('data-msg-filter') || 'all';
-      document.querySelectorAll('[data-msg-filter]').forEach((el) => {
-        el.classList.toggle('is-active', el === tab);
+      const filter = tab.getAttribute('data-msg-filter') || 'all';
+      appState.messageFilter = filter;
+      document.querySelectorAll('[data-msg-filter]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn === tab);
       });
       renderMessages();
     });
   });
 
-  document.getElementById('reply-modal-form')?.addEventListener('submit', handleReplySubmit);
+  document
+    .getElementById('reply-modal-form')
+    ?.addEventListener('submit', handleReplySubmit);
+
+  renderMessages();
 }

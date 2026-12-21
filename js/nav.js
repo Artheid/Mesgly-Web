@@ -1,579 +1,463 @@
 import {
   appState,
   CONFESSION_STARTER_PROMPTS,
+  registerRouter,
+  navigateTo,
+  onStateChange,
+  initErrorCopySystem,
+  isAdminSession,
   getEffectiveUid,
   getInitial,
-  isAdminSession,
-  isDefaultPlaceholderName,
-  registerRouter,
-  onStateChange,
   openModal,
   closeModal,
   showToast,
-  initErrorCopySystem,
-  createErrorCopyButton,
 } from './config.js';
 import {
   fetchRecipientForm,
   sendAnonymousConfession,
   fetchLeaderboards,
 } from './api.js';
-import { ensureWebSessionRegistered, syncLiveProfileFromBrain } from './state.js';
-import { initHome, renderHome, renderSpin, maybePromptQuickProfile } from './home.js';
-import { initMessages, syncMessagesFromBrain, renderMessages } from './messages.js';
-import { initChat, focusChatInput, closeCommandSheet } from './chat.js';
+import {
+  ensureWebSessionRegistered,
+  syncLiveProfileFromBrain,
+} from './state.js';
+import { initHome, renderHome, maybePromptQuickProfile } from './home.js';
+import { initMessages, syncMessagesFromBrain } from './messages.js';
+import { initChat, closeCommandSheet, focusChatInput } from './chat.js';
 import { initShop, loadShopData } from './shop.js';
 import { initAuth, renderAuthView } from './auth.js';
 import { initAdmin, loadAdminCenter } from './admin.js';
-import { initFirestoreClient } from './firebase.js';
 import { initAdsgram, loadAdConfig } from './adsgram.js';
+import { initFirestoreClient } from './firebase.js';
 
 const MODULE_META = {
-  home: {
-    title: 'Home Dashboard',
-    subtitle: 'Your 8-digit secret link, live stats & daily spin',
-  },
-  messages: {
-    title: 'Secret Messages',
-    subtitle: 'Anonymous confessions, clue unlocker & replies',
-  },
-  chat: {
-    title: 'Mesgly Chatbot',
-    subtitle: '@MesglyBot',
-  },
-  shop: {
-    title: 'Coins & VIP Store',
-    subtitle: 'Coin Packs, VIP Passes & bKash / Nagad checkout',
-  },
-  spin: {
-    title: '0–500 Lucky Spin',
-    subtitle: 'Daily reward wheel (0–500 Coins)',
-  },
-  leaderboard: {
-    title: 'Leaderboards',
-    subtitle: 'Most Messages & Rich List rankings',
-  },
-  auth: {
-    title: 'Settings & Recovery',
-    subtitle: 'Web ID, Telegram OTP linking & legal docs',
-  },
-  admin: {
-    title: 'Master Admin Panel',
-    subtitle: 'System switches, user directory & order queue',
-  },
+  home: { title: 'Dashboard', subtitle: 'Manage your secret confession link, inbox, and rewards.' },
+  messages: { title: 'Secret Inbox', subtitle: 'Unlock clues or reply anonymously.' },
+  chat: { title: 'MesglyBot', subtitle: 'Commands, /profile editor, and instant updates.' },
+  shop: { title: 'Coins & VIP Store', subtitle: 'Choose a coin pack or VIP pass via bKash or Nagad.' },
+  spin: { title: 'Daily Lucky Spin', subtitle: 'Spin once every 24h for up to 500 coins.' },
+  leaderboard: { title: 'Leaderboard', subtitle: 'Top community creators and coin balances.' },
+  auth: { title: 'Settings & Telegram Link', subtitle: 'Session profile, 6-digit OTP verification, and legal.' },
+  admin: { title: 'Master Admin Panel', subtitle: 'Orders, user controls, packages, and AdsGram config.' },
 };
 
-function closeDrawer() {
+let realtimeSyncTimer = null;
+let selectedRelation = 'Friend';
+let selectedGender = 'Hidden';
+let resolvedTargetUid = '';
+
+function setDrawerOpen(open) {
   const sidebar = document.getElementById('app-sidebar');
   const backdrop = document.getElementById('drawer-backdrop');
-  const menuBtn = document.getElementById('topbar-menu-btn');
-  if (!sidebar) return;
-  sidebar.classList.remove('is-open');
-  if (backdrop) backdrop.hidden = true;
-  if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
+  if (!sidebar || !backdrop) return;
+  const isOpen = Boolean(open);
+  sidebar.classList.toggle('is-open', isOpen);
+  backdrop.hidden = !isOpen;
+  document.body.classList.toggle('is-drawer-open', isOpen);
 }
 
-function openDrawer() {
-  const sidebar = document.getElementById('app-sidebar');
-  const backdrop = document.getElementById('drawer-backdrop');
-  const menuBtn = document.getElementById('topbar-menu-btn');
-  if (!sidebar) return;
-  sidebar.classList.add('is-open');
-  if (backdrop) backdrop.hidden = false;
-  if (menuBtn) menuBtn.setAttribute('aria-expanded', 'true');
+function syncDrawerAccordionForTarget(target) {
+  const activeBtn = document.querySelector(`.drawer-accordion-panel [data-nav="${target}"]`);
+  const accordion = activeBtn?.closest('.drawer-accordion');
+  if (!accordion) return;
+  const trigger = accordion.querySelector('.drawer-accordion-trigger');
+  const panel = accordion.querySelector('.drawer-accordion-panel');
+  accordion.classList.add('is-open');
+  if (trigger) trigger.setAttribute('aria-expanded', 'true');
+  if (panel) panel.hidden = false;
 }
 
-function toggleDrawer() {
-  const sidebar = document.getElementById('app-sidebar');
-  if (!sidebar) return;
-  if (window.innerWidth >= 1024) {
-    sidebar.classList.toggle('is-collapsed');
-    return;
-  }
-  if (sidebar.classList.contains('is-open')) {
-    closeDrawer();
-  } else {
-    openDrawer();
-  }
-}
-
-function renderShellState() {
-  const s = appState.session;
-  const webId = appState.webUid || s?.user_id || s?.web_uid || '—';
-  const hasRealName = Boolean(s?.name && !isDefaultPlaceholderName(s.name));
-  const displayName = hasRealName ? s.name : `Web #${webId}`;
-  const subId = s?.is_connected && s?.telegram_uid ? `TG UID: ${s.telegram_uid}` : `Web ID: ${webId}`;
-  const initial = hasRealName ? getInitial(displayName) : 'M';
-  const coinsVal = typeof s?.coins === 'number' ? String(s.coins) : appState.isRegistering ? '—' : '0';
-
-  const headerCoins = document.getElementById('header-coins-value');
-  const drawerCoins = document.getElementById('drawer-coins-value');
-  const headerInitial = document.getElementById('header-avatar-initial');
-  const drawerInitial = document.getElementById('drawer-avatar-initial');
-  const drawerName = document.getElementById('drawer-user-name');
-  const drawerId = document.getElementById('drawer-user-id');
-  const verifiedBadge = document.getElementById('drawer-verified-badge');
-
-  if (headerCoins) headerCoins.textContent = coinsVal;
-  if (drawerCoins) drawerCoins.textContent = `${coinsVal} Coins`;
-  if (headerInitial) headerInitial.textContent = initial;
-  if (drawerInitial) drawerInitial.textContent = initial;
-  if (drawerName) drawerName.textContent = displayName;
-  if (drawerId) drawerId.textContent = subId;
-  if (verifiedBadge) verifiedBadge.hidden = !Boolean(s?.is_connected);
-
-  const isAdmin = isAdminSession(s);
-  const adminGroup = document.getElementById('drawer-admin-group');
-  if (adminGroup) adminGroup.hidden = !isAdmin;
-
-  renderHome();
-  renderSpin();
-  renderAuthView();
-}
-
-function renderLeaderboardView(errorMsg = '') {
-  const container = document.getElementById('leaderboard-list');
-  if (!container) return;
-
-  if (appState.leaderboardLoading) {
-    container.innerHTML =
-      '<div class="skeleton-pack"><div class="skeleton-bar w-75 shimmer"></div><div class="skeleton-bar w-45 shimmer"></div><div class="skeleton-bar w-75 shimmer"></div></div>';
-    return;
-  }
-
-  container.innerHTML = '';
-
-  if (errorMsg) {
-    const wrap = document.createElement('div');
-    wrap.className = 'empty-state';
-    const p = document.createElement('p');
-    p.className = 'state-desc allow-copy';
-    p.textContent = errorMsg;
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-tonal btn-sm';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', loadLeaderboardsData);
-    const copyBtn = createErrorCopyButton(errorMsg);
-    wrap.append(p, retryBtn, copyBtn);
-    container.appendChild(wrap);
-    return;
-  }
-
-  const tab = appState.lbTab === 'rich' ? 'rich' : 'messages';
-  const rawRows = Array.isArray(appState.leaderboardData[tab]) ? appState.leaderboardData[tab] : [];
-  const rows = rawRows.filter(
-    (entry) => !isDefaultPlaceholderName(entry.name || entry.username) || Boolean(entry.username)
-  );
-
-  if (rows.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'panel-subtitle';
-    p.textContent = 'No named ranking entries available right now.';
-    container.appendChild(p);
-    return;
-  }
-
-  const table = document.createElement('table');
-  table.className = 'tg-table';
-
-  const thead = document.createElement('thead');
-  const headRow = document.createElement('tr');
-  ['#', 'Player', tab === 'rich' ? 'Coins' : 'Messages'].forEach((col, i) => {
-    const th = document.createElement('th');
-    th.textContent = col;
-    if (i === 2) th.className = 'num-col';
-    headRow.appendChild(th);
-  });
-  thead.appendChild(headRow);
-
-  const tbody = document.createElement('tbody');
-  rows.forEach((entry, idx) => {
-    const tr = document.createElement('tr');
-    const tdRank = document.createElement('td');
-    tdRank.className = 'mono-code';
-    tdRank.textContent = `#${entry.rank || idx + 1}`;
-
-    const tdName = document.createElement('td');
-    const uidTail = String(entry.user_id || entry.uid || '').slice(-4);
-    tdName.textContent = entry.name || entry.username || `User ${uidTail}`;
-
-    const tdVal = document.createElement('td');
-    tdVal.className = 'num-col';
-    tdVal.textContent = String(
-      tab === 'rich'
-        ? entry.coins ?? 0
-        : entry.total_received ?? entry.message_count ?? entry.messages ?? 0
-    );
-
-    tr.append(tdRank, tdName, tdVal);
-    tbody.appendChild(tr);
-  });
-
-  table.append(thead, tbody);
-  container.appendChild(table);
-}
-
-async function loadLeaderboardsData() {
-  appState.leaderboardLoading = true;
-  renderLeaderboardView();
-
-  try {
-    const res = await fetchLeaderboards();
-    appState.leaderboardData = {
-      messages: Array.isArray(res.most_messages || res.messages)
-        ? res.most_messages || res.messages
-        : [],
-      rich: Array.isArray(res.rich_list || res.rich || res.coins)
-        ? res.rich_list || res.rich || res.coins
-        : [],
-    };
-    appState.leaderboardLoading = false;
-    renderLeaderboardView();
-  } catch (err) {
-    appState.leaderboardLoading = false;
-    const msg = err.message || 'Could not load leaderboards.';
-    showToast(msg, true);
-    renderLeaderboardView(msg);
-  }
-}
-
-export function switchModule(moduleId) {
-  let target = MODULE_META[moduleId] ? moduleId : 'home';
-  if (target === 'admin' && !isAdminSession(appState.session)) {
+export function switchModule(moduleName) {
+  const isScrollToSpin = moduleName === 'spin';
+  let target = isScrollToSpin ? 'home' : MODULE_META[moduleName] ? moduleName : 'home';
+  if (target === 'admin' && !isAdminSession()) {
     target = 'home';
   }
-  appState.activeModule = target;
 
-  document.querySelectorAll('.module-view').forEach((sec) => {
-    sec.hidden = sec.id !== `module-${target}`;
+  appState.currentModule = target;
+  setDrawerOpen(false);
+  closeCommandSheet();
+
+  Object.keys(MODULE_META).forEach((name) => {
+    const el = document.getElementById(`module-${name}`);
+    if (el) el.hidden = name !== target;
   });
 
-  document.querySelectorAll('.nav-item[data-module]').forEach((item) => {
-    item.classList.toggle('is-active', item.getAttribute('data-module') === target);
+  const activeNavKey = isScrollToSpin ? 'spin' : target;
+  document.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-nav') === activeNavKey);
   });
-
-  const meta = MODULE_META[target];
-  const titleEl = document.getElementById('active-module-title');
-  const subEl = document.getElementById('active-module-subtitle');
-  if (titleEl) titleEl.textContent = meta.title;
-  if (subEl) subEl.textContent = meta.subtitle;
+  syncDrawerAccordionForTarget(activeNavKey);
 
   const shell = document.getElementById('dashboard-app');
   if (shell) shell.classList.toggle('is-chat-mode', target === 'chat');
 
-  closeDrawer();
-  closeCommandSheet();
+  const meta = MODULE_META[target];
+  const viewTitle = document.getElementById('view-title');
+  const viewSubtitle = document.getElementById('view-subtitle');
+  if (viewTitle) viewTitle.textContent = meta.title;
+  if (viewSubtitle) viewSubtitle.textContent = meta.subtitle;
+
+  const targetHash = isScrollToSpin ? '#spin' : `#${target}`;
+  if (window.location.hash !== targetHash) {
+    try {
+      window.history.replaceState(null, '', targetHash);
+    } catch {
+      // ignore hash update failure
+    }
+  }
 
   if (target === 'home') {
     renderHome();
-    loadAdConfig();
-  }
-  if (target === 'messages') syncMessagesFromBrain();
-  if (target === 'shop') {
-    loadShopData();
-    loadAdConfig();
-  }
-  if (target === 'spin') renderSpin();
-  if (target === 'leaderboard') loadLeaderboardsData();
-  if (target === 'auth') renderAuthView();
-  if (target === 'admin') loadAdminCenter();
-  if (target === 'chat') focusChatInput();
-}
-
-function bindModalClosers() {
-  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
-    btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
-  });
-
-  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal(backdrop.id);
-    });
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      document.querySelectorAll('.modal-backdrop:not([hidden])').forEach((m) => closeModal(m.id));
-      closeDrawer();
-      closeCommandSheet();
+    if (isScrollToSpin) {
+      requestAnimationFrame(() => {
+        document
+          .getElementById('home-spin-card')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     }
-  });
+  }
+  if (target === 'messages') void syncMessagesFromBrain();
+  if (target === 'chat') setTimeout(focusChatInput, 50);
+  if (target === 'shop') {
+    void loadShopData();
+  }
+  if (target === 'leaderboard') void loadLeaderboardsData();
+  if (target === 'auth') renderAuthView();
+  if (target === 'admin') void loadAdminCenter();
 }
 
-/* ============================================================
-   MODE 1: SEND PAGE RESOLVER (/?u=TARGET_ID)
-   ============================================================ */
-function renderDynamicTagChips(containerId, items, groupName) {
-  const wrap = document.getElementById(containerId);
-  if (!wrap || !Array.isArray(items) || items.length === 0) return;
-  wrap.innerHTML = '';
-  items.forEach((item) => {
-    const val = typeof item === 'string' ? item : item.value;
-    const label = typeof item === 'string' ? item : item.label || item.value;
-    if (!val) return;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'tag-chip';
-    btn.setAttribute('data-group', groupName);
-    btn.setAttribute('data-value', val);
-    btn.setAttribute('aria-pressed', 'false');
-    btn.textContent = label;
-    wrap.appendChild(btn);
-  });
+export function renderShellState() {
+  const session = appState.session;
+  const uid = getEffectiveUid(session);
+  const name = session?.name || 'Guest';
+  const coins = String(Number(session?.coins ?? 0));
+  const initial = getInitial(name);
+
+  const headerCoins = document.getElementById('header-coins-value');
+  const drawerCoins = document.getElementById('drawer-coins-value');
+  const drawerInitial = document.getElementById('drawer-avatar-initial');
+  const drawerName = document.getElementById('drawer-user-name');
+  const drawerUid = document.getElementById('drawer-user-id');
+  const drawerVerified = document.getElementById('drawer-verified-badge');
+  const adminGroup = document.getElementById('drawer-admin-group');
+
+  if (headerCoins) headerCoins.textContent = coins;
+  if (drawerCoins) drawerCoins.textContent = coins;
+  if (drawerInitial) drawerInitial.textContent = initial;
+  if (drawerName) drawerName.textContent = name;
+  if (drawerUid) {
+    drawerUid.textContent = uid
+      ? `${session?.username ? `@${session.username} • ` : ''}ID: ${uid}`
+      : 'Profile setup needed';
+  }
+  if (drawerVerified) drawerVerified.hidden = !session?.is_connected;
+  if (adminGroup) adminGroup.hidden = !isAdminSession(session);
 }
 
-async function initConfessionMode(targetUser) {
+export function renderLeaderboardView() {
+  const container = document.getElementById('leaderboard-list');
+  if (!container) return;
+
+  const tab = appState.leaderboardTab || 'messages';
+  const rows = appState.leaderboards[tab] || [];
+
+  if (rows.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 21h8" />
+            <path d="M12 17v4" />
+            <path d="M7 4h10v6a5 5 0 0 1-10 0V4z" />
+            <path d="M7 6H4a2 2 0 0 0 0 4h3" />
+            <path d="M17 6h3a2 2 0 0 1 0 4h-3" />
+          </svg>
+        </div>
+        <h3>No leaderboard rankings yet</h3>
+        <p>Community rankings will appear here as activity grows.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const metricLabel = tab === 'rich' ? 'Coins' : 'Messages';
+  container.innerHTML = `
+    <table class="tg-table lb-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Creator</th>
+          <th class="num-col">${metricLabel}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows
+          .map((item, idx) => {
+            const val =
+              tab === 'rich'
+                ? Number(item.coins ?? 0)
+                : Number(item.total_received ?? item.messages_count ?? 0);
+            const display = item.name || item.username || `User ${item.user_id || idx + 1}`;
+            const handle = item.username ? `@${String(item.username).replace(/^@/, '')}` : '';
+            return `
+              <tr>
+                <td class="tabular-nums">${idx + 1}</td>
+                <td class="lb-creator-cell">
+                  <strong>${escapeHtml(display)}</strong>
+                  ${handle ? `<span class="lb-handle"> (${escapeHtml(handle)})</span>` : ''}
+                </td>
+                <td class="num-col">${val.toLocaleString()}</td>
+              </tr>
+            `;
+          })
+          .join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export async function loadLeaderboardsData() {
+  try {
+    const data = await fetchLeaderboards();
+    appState.leaderboards = {
+      messages: data.messages || [],
+      rich: data.rich || [],
+    };
+  } catch {
+    // keep existing cached leaderboard
+  }
+  renderLeaderboardView();
+}
+
+function applyPromptToConfessionTextarea(promptStr) {
+  const textarea = document.getElementById('conf-message');
+  if (!textarea) return;
+  textarea.value = promptStr;
+  textarea.focus();
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function loadRecipientForm(targetParam) {
+  const loadingEl = document.getElementById('conf-loading');
+  const errorEl = document.getElementById('conf-error');
+  const errorDesc = document.getElementById('conf-error-desc');
+  const formWrap = document.getElementById('conf-form-wrap');
+  const successEl = document.getElementById('conf-success');
+
+  if (loadingEl) loadingEl.hidden = false;
+  if (errorEl) errorEl.hidden = true;
+  if (formWrap) formWrap.hidden = true;
+  if (successEl) successEl.hidden = true;
+
+  try {
+    const res = await fetchRecipientForm(targetParam);
+    const user = res?.user || res?.recipient || res?.target || res;
+    resolvedTargetUid = String(
+      res?.resolved_uid || res?.target_id || user?.user_id || targetParam
+    ).trim();
+    const displayName = user?.name || user?.full_name || user?.username || `User ${resolvedTargetUid}`;
+
+    const nameEl = document.getElementById('conf-target-name');
+    const avatarEl = document.getElementById('conf-target-avatar');
+    const badgeEl = document.getElementById('conf-target-badge');
+
+    if (nameEl) nameEl.textContent = displayName;
+    if (avatarEl) avatarEl.textContent = getInitial(displayName);
+    if (badgeEl) {
+      badgeEl.textContent =
+        user?.is_vip || user?.vip_tier ? 'VIP Verified Inbox ✓' : 'Anonymous Inbox Active';
+    }
+
+    if (loadingEl) loadingEl.hidden = true;
+    if (formWrap) formWrap.hidden = false;
+  } catch (err) {
+    if (loadingEl) loadingEl.hidden = true;
+    if (errorDesc) {
+      errorDesc.textContent =
+        err?.message || 'User does not exist or their link is inactive.';
+    }
+    if (errorEl) errorEl.hidden = false;
+  }
+}
+
+async function initConfessionMode(targetParam) {
   const confApp = document.getElementById('confession-app');
   const dashApp = document.getElementById('dashboard-app');
   if (dashApp) dashApp.hidden = true;
   if (confApp) confApp.hidden = false;
 
-  const loadingEl = document.getElementById('conf-loading');
-  const errorEl = document.getElementById('conf-error');
-  const errorText = document.getElementById('conf-error-text');
-  const formWrap = document.getElementById('conf-form-wrap');
-  const successEl = document.getElementById('conf-success');
+  const promptEl = document.getElementById('conf-prompt-text');
+  const chipsWrap = document.getElementById('conf-prompt-chips');
+  const msgInput = document.getElementById('conf-message');
+  const countEl = document.getElementById('conf-char-count');
+  const progressEl = document.getElementById('conf-char-progress');
 
-  let promptsList = [...CONFESSION_STARTER_PROMPTS];
-  let promptIdx = 0;
-  let activePrompt = '';
-  let resolvedRecipientUid = targetUser;
-  let selectedRelation = '';
-  let selectedGender = '';
-
-  function fillConfessionPrompt(promptText) {
-    const textarea = document.getElementById('conf-message');
-    if (!textarea || !promptText) return;
-    textarea.value = promptText;
-    textarea.focus();
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
-  function renderPromptChips() {
-    const wrap = document.getElementById('conf-prompt-chips');
-    if (!wrap) return;
-    wrap.innerHTML = '';
-    promptsList.forEach((promptText) => {
+  if (chipsWrap) {
+    chipsWrap.innerHTML = '';
+    CONFESSION_STARTER_PROMPTS.forEach((promptText) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'prompt-tap-chip';
       btn.textContent = promptText;
       btn.addEventListener('click', () => {
-        activePrompt = promptText;
-        showActivePrompt();
-        fillConfessionPrompt(promptText);
+        if (promptEl) promptEl.textContent = promptText;
+        applyPromptToConfessionTextarea(promptText);
       });
-      wrap.appendChild(btn);
+      chipsWrap.appendChild(btn);
     });
   }
 
-  function showActivePrompt() {
-    const promptTextEl = document.getElementById('conf-prompt-text');
-    const promptSep = document.getElementById('conf-prompt-sep');
-    if (promptTextEl && activePrompt) {
-      promptTextEl.textContent = activePrompt;
-      promptTextEl.hidden = false;
-      if (promptSep) promptSep.hidden = false;
-    }
-  }
-
-  function bindTagChipHandlers() {
-    document.querySelectorAll('.tag-chip[data-group]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const group = chip.getAttribute('data-group');
-        const val = chip.getAttribute('data-value') || '';
-        const already = chip.classList.contains('is-selected');
-
-        document.querySelectorAll(`.tag-chip[data-group="${group}"]`).forEach((c) => {
-          c.classList.remove('is-selected');
-          c.setAttribute('aria-pressed', 'false');
-        });
-
-        if (!already) {
-          chip.classList.add('is-selected');
-          chip.setAttribute('aria-pressed', 'true');
-          if (group === 'relation') selectedRelation = val;
-          if (group === 'gender') selectedGender = val;
-        } else {
-          if (group === 'relation') selectedRelation = '';
-          if (group === 'gender') selectedGender = '';
-        }
-      });
-    });
-  }
-
-  async function loadRecipient() {
-    if (loadingEl) loadingEl.hidden = false;
-    if (errorEl) errorEl.hidden = true;
-    if (formWrap) formWrap.hidden = true;
-    if (successEl) successEl.hidden = true;
-
-    try {
-      const data = await fetchRecipientForm(targetUser);
-      const user = data.user || data.recipient || data;
-      resolvedRecipientUid = String(
-        data.target_id || user.user_id || user.uid || user.telegram_uid || targetUser
-      );
-
-      const displayName = data.name || user.name || user.first_name || targetUser;
-      const nameEl = document.getElementById('conf-recipient-name');
-      const initialEl = document.getElementById('conf-initial');
-      const handleEl = document.getElementById('conf-recipient-handle');
-      if (nameEl) nameEl.textContent = displayName;
-      if (initialEl) initialEl.textContent = getInitial(displayName);
-      if (handleEl && user.username) {
-        handleEl.textContent = `@${String(user.username).replace(/^@+/, '')}`;
-        handleEl.hidden = false;
-      }
-
-      if (Array.isArray(data.prompts) && data.prompts.length > 0) {
-        promptsList = data.prompts;
-      } else {
-        promptsList = [...CONFESSION_STARTER_PROMPTS];
-      }
-
-      if (data.tags?.relations) {
-        renderDynamicTagChips('conf-relation-chips', data.tags.relations, 'relation');
-      }
-      if (data.tags?.genders) {
-        renderDynamicTagChips('conf-gender-chips', data.tags.genders, 'gender');
-      }
-      bindTagChipHandlers();
-
-      promptIdx = Math.floor(Math.random() * promptsList.length);
-      activePrompt = promptsList[promptIdx] || '';
-      showActivePrompt();
-      renderPromptChips();
-
-      const diceBtn = document.getElementById('conf-dice-btn');
-      if (diceBtn) diceBtn.hidden = false;
-
-      if (loadingEl) loadingEl.hidden = true;
-      if (formWrap) formWrap.hidden = false;
-    } catch (err) {
-      if (loadingEl) loadingEl.hidden = true;
-      if (errorText) {
-        errorText.textContent = err.isNotFound
-          ? 'User does not exist or their link is inactive.'
-          : err.message || 'Recipient could not be loaded.';
-      }
-      if (errorEl) errorEl.hidden = false;
-    }
-  }
+  promptEl?.addEventListener('click', () => {
+    applyPromptToConfessionTextarea(promptEl.textContent.trim());
+  });
 
   document.getElementById('conf-dice-btn')?.addEventListener('click', () => {
-    if (promptsList.length === 0) return;
-    promptIdx = (promptIdx + 1) % promptsList.length;
-    activePrompt = promptsList[promptIdx];
-    showActivePrompt();
-    fillConfessionPrompt(activePrompt);
+    const current = promptEl?.textContent?.trim() || '';
+    const pool = CONFESSION_STARTER_PROMPTS.filter((p) => p !== current);
+    const next = pool[Math.floor(Math.random() * pool.length)] || CONFESSION_STARTER_PROMPTS[0];
+    if (promptEl) promptEl.textContent = next;
+    applyPromptToConfessionTextarea(next);
   });
 
-  document.getElementById('conf-prompt-text')?.addEventListener('click', () => {
-    if (activePrompt) fillConfessionPrompt(activePrompt);
+  msgInput?.addEventListener('input', () => {
+    const len = msgInput.value.length;
+    if (countEl) countEl.textContent = `${len} / 800`;
+    if (progressEl) progressEl.style.width = `${Math.min(100, (len / 800) * 100)}%`;
   });
 
-  const msgTextarea = document.getElementById('conf-message');
-  const charCountEl = document.getElementById('conf-char-count');
-  const charProgress = document.getElementById('conf-char-progress');
-
-  msgTextarea?.addEventListener('input', () => {
-    const len = msgTextarea.value.length;
-    if (charCountEl) charCountEl.textContent = String(len);
-    if (charProgress) charProgress.style.width = `${Math.min(100, (len / 500) * 100)}%`;
-  });
-
-  bindTagChipHandlers();
-
-  document.getElementById('conf-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const text = msgTextarea ? msgTextarea.value.trim() : '';
-    const nickname = document.getElementById('conf-nickname')?.value.trim() || '';
-    const errEl = document.getElementById('conf-submit-error');
-    const btn = document.getElementById('conf-submit-btn');
-
-    if (errEl) errEl.hidden = true;
-    if (!text) {
-      if (errEl) {
-        errEl.textContent = 'Write a message first.';
-        errEl.hidden = false;
-      }
-      return;
-    }
-
-    if (btn) btn.disabled = true;
-    try {
-      await sendAnonymousConfession({
-        target_id: resolvedRecipientUid,
-        message: text,
-        tag_gender: selectedGender || null,
-        tag_relation: selectedRelation || null,
-        nickname: nickname || undefined,
-        prompt: activePrompt || undefined,
-        source: 'websent',
+  document.querySelectorAll('#conf-relation-chips .tag-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      selectedRelation = chip.getAttribute('data-relation') || 'Friend';
+      document.querySelectorAll('#conf-relation-chips .tag-chip').forEach((c) => {
+        c.classList.toggle('is-selected', c === chip);
       });
-
-      if (formWrap) formWrap.hidden = true;
-      if (successEl) successEl.hidden = false;
-      showToast('Message delivered anonymously!');
-    } catch (err) {
-      const msg = err.message || 'Failed to deliver message.';
-      if (errEl) {
-        errEl.textContent = msg;
-        errEl.hidden = false;
-      }
-      showToast(msg, true);
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    });
   });
 
-  document.getElementById('conf-another-btn')?.addEventListener('click', () => {
-    if (msgTextarea) msgTextarea.value = '';
-    if (charCountEl) charCountEl.textContent = '0';
-    if (charProgress) charProgress.style.width = '0%';
+  document.querySelectorAll('#conf-gender-chips .tag-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      selectedGender = chip.getAttribute('data-gender') || 'Hidden';
+      document.querySelectorAll('#conf-gender-chips .tag-chip').forEach((c) => {
+        c.classList.toggle('is-selected', c === chip);
+      });
+    });
+  });
+
+  document.getElementById('conf-retry-btn')?.addEventListener('click', () => {
+    void loadRecipientForm(targetParam);
+  });
+
+  const goHome = () => {
+    window.location.href = window.location.pathname;
+  };
+  document.getElementById('conf-go-home-btn')?.addEventListener('click', goHome);
+  document.getElementById('conf-create-own-btn')?.addEventListener('click', goHome);
+
+  document.getElementById('conf-send-another-btn')?.addEventListener('click', () => {
+    const successEl = document.getElementById('conf-success');
+    const formWrap = document.getElementById('conf-form-wrap');
     if (successEl) successEl.hidden = true;
     if (formWrap) formWrap.hidden = false;
+    if (msgInput) {
+      msgInput.value = '';
+      msgInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   });
 
-  document.getElementById('conf-retry-btn')?.addEventListener('click', loadRecipient);
-  await loadRecipient();
+  document.getElementById('conf-send-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const errEl = document.getElementById('conf-submit-error');
+    const submitBtn = document.getElementById('conf-submit-btn');
+    const nicknameInput = document.getElementById('conf-nickname');
+
+    const messageText = msgInput?.value.trim() || '';
+    if (!messageText) return;
+
+    if (errEl) {
+      errEl.hidden = true;
+      errEl.textContent = '';
+    }
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Sending...';
+    }
+
+    try {
+      await sendAnonymousConfession({
+        target_id: resolvedTargetUid || targetParam,
+        message: messageText,
+        prompt: promptEl?.textContent?.trim() || '',
+        nickname: nicknameInput?.value.trim() || '',
+        tag_relation: selectedRelation,
+        tag_gender: selectedGender,
+      });
+
+      const formWrap = document.getElementById('conf-form-wrap');
+      const successEl = document.getElementById('conf-success');
+      if (formWrap) formWrap.hidden = true;
+      if (successEl) successEl.hidden = false;
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err?.message || 'Failed to send anonymous confession.';
+        errEl.hidden = false;
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Send Anonymously';
+      }
+    }
+  });
+
+  await loadRecipientForm(targetParam);
 }
 
-/* ============================================================
-   MODE 2: CLEAN TELEGRAM WEB WORKSPACE
-   ============================================================ */
-let workspaceSyncInFlight = false;
-let realtimeSyncStarted = false;
-
-async function syncFullWorkspace() {
-  if (workspaceSyncInFlight) return;
-  workspaceSyncInFlight = true;
-  try {
-    await Promise.allSettled([
-      syncLiveProfileFromBrain(),
-      syncMessagesFromBrain(),
-      loadAdConfig(),
-    ]);
+export async function syncFullWorkspace() {
+  if (!getEffectiveUid() || appState.needsOnboarding) {
     renderShellState();
-  } finally {
-    workspaceSyncInFlight = false;
+    renderHome();
+    await Promise.allSettled([loadShopData(), loadLeaderboardsData()]);
+    return;
+  }
+
+  await syncLiveProfileFromBrain();
+  renderShellState();
+  renderHome();
+
+  await Promise.allSettled([
+    syncMessagesFromBrain(),
+    loadShopData(),
+    loadAdConfig(),
+    loadLeaderboardsData(),
+  ]);
+
+  if (isAdminSession() && appState.currentModule === 'admin') {
+    await loadAdminCenter();
   }
 }
 
 function startRealtimeWorkspaceSync() {
-  if (realtimeSyncStarted) return;
-  realtimeSyncStarted = true;
-  window.addEventListener('focus', () => {
-    if (getEffectiveUid()) syncFullWorkspace();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && getEffectiveUid()) syncFullWorkspace();
-  });
-  window.setInterval(() => {
-    if (!document.hidden && getEffectiveUid()) syncFullWorkspace();
-  }, 20000);
+  if (realtimeSyncTimer) clearInterval(realtimeSyncTimer);
+  realtimeSyncTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && getEffectiveUid() && !appState.needsOnboarding) {
+      void syncLiveProfileFromBrain().then(() => {
+        renderShellState();
+        renderHome();
+      });
+      if (appState.currentModule === 'messages') {
+        void syncMessagesFromBrain();
+      }
+    }
+  }, 30000);
 }
 
 async function initDashboardMode() {
@@ -583,74 +467,141 @@ async function initDashboardMode() {
   if (dashApp) dashApp.hidden = false;
 
   registerRouter(switchModule);
+
   onStateChange(() => {
     renderShellState();
-    renderMessages();
+    renderHome();
+    if (appState.currentModule === 'auth') renderAuthView();
   });
 
-  document.getElementById('topbar-menu-btn')?.addEventListener('click', toggleDrawer);
-  document.getElementById('drawer-close-btn')?.addEventListener('click', closeDrawer);
-  document.getElementById('drawer-backdrop')?.addEventListener('click', closeDrawer);
-
-  document.querySelectorAll('.nav-item[data-module]').forEach((item) => {
-    item.addEventListener('click', () => switchModule(item.getAttribute('data-module')));
+  // Topbar & Drawer controls
+  document.getElementById('topbar-menu-btn')?.addEventListener('click', () => {
+    const sidebar = document.getElementById('app-sidebar');
+    const isDesktop = window.innerWidth >= 1024;
+    if (isDesktop && sidebar) {
+      sidebar.classList.toggle('is-collapsed');
+    } else if (sidebar) {
+      setDrawerOpen(!sidebar.classList.contains('is-open'));
+    }
   });
 
-  document.querySelectorAll('[data-jump-module]').forEach((card) => {
-    card.addEventListener('click', () => switchModule(card.getAttribute('data-jump-module')));
+  document.getElementById('drawer-close-btn')?.addEventListener('click', () => setDrawerOpen(false));
+  document.getElementById('drawer-backdrop')?.addEventListener('click', () => setDrawerOpen(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && document.body.classList.contains('is-drawer-open')) {
+      setDrawerOpen(false);
+    }
   });
 
+  document.querySelectorAll('[data-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mod = btn.getAttribute('data-nav');
+      if (mod) navigateTo(mod);
+    });
+  });
+
+  document.getElementById('header-coins-btn')?.addEventListener('click', () => navigateTo('shop'));
+  document.getElementById('drawer-recharge-btn')?.addEventListener('click', () => navigateTo('shop'));
+  document.getElementById('drawer-profile-btn')?.addEventListener('click', () => {
+    setDrawerOpen(false);
+    navigateTo('auth');
+  });
+  document.querySelectorAll('.drawer-accordion-trigger').forEach((trigger) => {
+    trigger.addEventListener('click', () => {
+      const accordion = trigger.closest('.drawer-accordion');
+      const panel = accordion?.querySelector('.drawer-accordion-panel');
+      if (!accordion || !panel) return;
+      const nextOpen = !accordion.classList.contains('is-open');
+      accordion.classList.toggle('is-open', nextOpen);
+      trigger.setAttribute('aria-expanded', String(nextOpen));
+      panel.hidden = !nextOpen;
+    });
+  });
+  document.getElementById('sidebar-studio-btn')?.addEventListener('click', () => {
+    setDrawerOpen(false);
+    openModal('modal-studio');
+  });
+
+  // Quick Target Form (supports User ID, @username, or full link)
+  document.querySelectorAll('.quick-target-form-js').forEach((form) => {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const input = form.querySelector('#quick-target-input');
+      let raw = input?.value.trim() || '';
+      if (!raw) return;
+      if (raw.includes('?u=')) {
+        const m = raw.match(/[?&]u=([^&#]+)/i);
+        if (m?.[1]) raw = decodeURIComponent(m[1]).trim();
+      }
+      raw = raw.replace(/^@/, '').trim();
+      if (!raw) {
+        showToast('Enter a valid User ID or @username.', true);
+        return;
+      }
+      window.location.href = `${window.location.pathname}?u=${encodeURIComponent(raw)}`;
+    });
+  });
+
+  // Leaderboard segment tabs
   document.querySelectorAll('[data-lb-tab]').forEach((tab) => {
     tab.addEventListener('click', () => {
-      appState.lbTab = tab.getAttribute('data-lb-tab') === 'rich' ? 'rich' : 'messages';
-      document.querySelectorAll('[data-lb-tab]').forEach((el) => {
-        el.classList.toggle('is-active', el === tab);
+      const next = tab.getAttribute('data-lb-tab') || 'messages';
+      appState.leaderboardTab = next;
+      document.querySelectorAll('[data-lb-tab]').forEach((b) => {
+        b.classList.toggle('is-active', b === tab);
       });
       renderLeaderboardView();
     });
   });
 
-  document.getElementById('header-coins-btn')?.addEventListener('click', () => switchModule('shop'));
-  document.getElementById('drawer-recharge-btn')?.addEventListener('click', () => switchModule('shop'));
-  document.getElementById('header-avatar-btn')?.addEventListener('click', () => switchModule('auth'));
-  document.getElementById('sidebar-studio-btn')?.addEventListener('click', () => {
-    closeDrawer();
-    openModal('modal-studio');
+  // Global modal close handlers
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-close-modal');
+      if (id) closeModal(id);
+    });
   });
 
-  initHome({
-    onRetryRegistration: syncFullWorkspace,
-    onOnboardingComplete: syncFullWorkspace,
+  document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop && backdrop.id) {
+        closeModal(backdrop.id);
+      }
+    });
   });
+
+  initHome({ onProfileCreated: syncFullWorkspace });
   initMessages();
   initChat();
   initShop();
+  initAdsgram();
   initAuth({ onAuthenticatedSync: syncFullWorkspace });
   initAdmin();
-  initAdsgram();
 
-  renderShellState();
   await ensureWebSessionRegistered();
   renderShellState();
+  renderHome();
   maybePromptQuickProfile();
-  startRealtimeWorkspaceSync();
 
-  if (getEffectiveUid()) {
-    syncFullWorkspace();
-  }
+  const initialHash = window.location.hash.replace(/^#/, '').trim();
+  switchModule(MODULE_META[initialHash] ? initialHash : 'home');
+
+  await syncFullWorkspace();
+  startRealtimeWorkspaceSync();
 }
 
 async function bootstrap() {
-  bindModalClosers();
   initErrorCopySystem();
-  initFirestoreClient().catch(() => {});
+  void initFirestoreClient();
+
   const params = new URLSearchParams(window.location.search);
-  const targetUser = (params.get('u') || '').trim();
-  if (targetUser) {
-    await initConfessionMode(targetUser);
+  const targetUser = params.get('u');
+
+  if (targetUser && targetUser.trim()) {
+    await initConfessionMode(targetUser.trim());
   } else {
     await initDashboardMode();
   }
 }
 
-bootstrap();
+void bootstrap();

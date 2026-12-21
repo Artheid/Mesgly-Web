@@ -2,28 +2,27 @@ import {
   appState,
   SESSION_KEY,
   WEB_UID_KEY,
-  isAdminSession,
-  getEffectiveUid,
   notifyStateChange,
+  getEffectiveUid,
+  isDefaultPlaceholderName,
+  toMillis,
 } from './config.js';
 import {
-  fetchLiveProfile,
   registerWebSession,
+  fetchLiveProfile,
   syncTelegramMiniAppSession,
-  updateWebProfile,
 } from './api.js';
 
-const IDB_NAME = 'mesgly_session_db';
-const IDB_STORE = 'sessions';
-const IDB_KEY = 'active_session';
+const IDB_NAME = 'mesgly_idb';
+const IDB_STORE = 'kv';
 
-function openSessionDb() {
+function openIdb() {
   return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined' || !window.indexedDB) {
-      reject(new Error('IndexedDB unavailable'));
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
       return;
     }
-    const req = window.indexedDB.open(IDB_NAME, 1);
+    const req = indexedDB.open(IDB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(IDB_STORE)) {
@@ -35,331 +34,266 @@ function openSessionDb() {
   });
 }
 
-async function readIdbSession() {
+async function idbSet(key, value) {
   try {
-    const db = await openSessionDb();
-    return await new Promise((resolve) => {
+    const db = await openIdb();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore IDB write errors
+  }
+}
+
+async function idbGet(key) {
+  try {
+    const db = await openIdb();
+    if (!db) return null;
+    return await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
-      req.onsuccess = () => {
-        const val = req.result;
-        resolve(val && (val.user_id || val.web_uid) ? val : null);
-      };
-      req.onerror = () => resolve(null);
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
     });
   } catch {
     return null;
   }
 }
 
-async function writeIdbSession(sessionObj) {
+async function idbDelete(key) {
   try {
-    const db = await openSessionDb();
-    await new Promise((resolve) => {
+    const db = await openIdb();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
-      if (sessionObj) {
-        tx.objectStore(IDB_STORE).put(sessionObj, IDB_KEY);
-      } else {
-        tx.objectStore(IDB_STORE).delete(IDB_KEY);
-      }
+      tx.objectStore(IDB_STORE).delete(key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onerror = () => reject(tx.error);
     });
   } catch {
-    // Ignore IDB errors
+    // ignore
   }
-}
-
-function readStoredSession() {
-  try {
-    const raw = window.localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && (parsed.user_id || parsed.web_uid) && (parsed.auth_token || parsed.is_connected)) {
-      return parsed;
-    }
-  } catch {
-    // Corrupted session ignored
-  }
-  return null;
 }
 
 export function getTelegramWebAppContext() {
+  if (typeof window === 'undefined') return null;
   const tg = window.Telegram?.WebApp;
-  const tgUser = tg?.initDataUnsafe?.user || null;
-  if (!tg || (!tg.initData && !tgUser?.id)) return null;
-  return {
-    tg,
-    initData: tg.initData || '',
-    user: tgUser,
-  };
+  if (!tg) return null;
+  const initData = String(tg.initData || '').trim();
+  const unsafeUser = tg.initDataUnsafe?.user || null;
+  if (!initData && !unsafeUser) return null;
+  return { tg, initData, user: unsafeUser };
 }
 
-export function saveSession(sessionObj) {
-  if (!sessionObj) return;
-  const uid = String(sessionObj.user_id || sessionObj.web_uid || appState.webUid || '');
-  const token = String(sessionObj.auth_token || appState.authToken || '');
+function normalizeSession(raw = {}) {
+  const prev = appState.session || {};
+  const merged = { ...prev, ...raw };
+
+  const userId = String(
+    merged.user_id || merged.telegram_id || merged.web_uid || ''
+  ).trim();
+  const telegramId = merged.telegram_id ? String(merged.telegram_id).trim() : '';
 
   const normalized = {
-    ...sessionObj,
-    user_id: uid,
-    web_uid: uid,
-    auth_token: token,
-    is_connected: Boolean(sessionObj.is_connected && (sessionObj.telegram_uid || sessionObj.telegram_id)),
-    telegram_uid: sessionObj.telegram_uid
-      ? String(sessionObj.telegram_uid)
-      : sessionObj.telegram_id
-        ? String(sessionObj.telegram_id)
-        : null,
-    is_admin: false,
+    ...merged,
+    user_id: userId,
+    web_uid: String(merged.web_uid || userId || '').trim(),
+    telegram_id: telegramId,
+    name: String(merged.name || merged.first_name || '').trim(),
+    username: String(merged.username || '').replace(/^@/, '').trim(),
+    age: merged.age !== undefined && merged.age !== null && merged.age !== ''
+      ? Number(merged.age)
+      : null,
+    coins: Number(merged.coins ?? 0),
+    total_received: Number(merged.total_received ?? 0),
+    is_vip: Boolean(merged.is_vip),
+    vip_tier: merged.vip_tier ? String(merged.vip_tier) : '',
+    is_connected: Boolean(merged.is_connected || telegramId),
+    is_admin: merged.is_admin === true,
+    last_spin: toMillis(merged.last_spin),
+    recovery_key: String(merged.recovery_key || prev.recovery_key || '').trim(),
+    auth_token: merged.auth_token || merged.token || prev.auth_token || '',
   };
-  normalized.is_admin = isAdminSession(normalized);
 
-  appState.webUid = uid;
-  appState.authToken = token;
+  return normalized;
+}
+
+export function saveSession(nextData = {}) {
+  const normalized = normalizeSession(nextData);
   appState.session = normalized;
+  appState.needsOnboarding = !normalized.user_id || isDefaultPlaceholderName(normalized.name);
 
   try {
-    if (uid) window.localStorage.setItem(WEB_UID_KEY, uid);
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
+    if (normalized.web_uid) {
+      localStorage.setItem(WEB_UID_KEY, normalized.web_uid);
+    }
   } catch {
-    // Ignore storage error
+    // ignore storage quota errors
   }
-  writeIdbSession(normalized);
+  void idbSet(SESSION_KEY, normalized);
   notifyStateChange();
+  return normalized;
 }
 
 export function clearTelegramConnection() {
+  const current = appState.session || {};
+  const reset = normalizeSession({
+    user_id: current.web_uid && current.web_uid !== current.telegram_id ? current.web_uid : '',
+    web_uid: current.web_uid && current.web_uid !== current.telegram_id ? current.web_uid : '',
+    telegram_id: '',
+    username: '',
+    is_connected: false,
+    is_admin: false,
+    auth_token: '',
+    name: current.web_uid && current.web_uid !== current.telegram_id ? current.name : '',
+  });
+
+  appState.session = reset.user_id ? reset : null;
+  appState.needsOnboarding = !appState.session || isDefaultPlaceholderName(appState.session.name);
+
   try {
-    window.localStorage.removeItem(SESSION_KEY);
-    window.localStorage.removeItem(WEB_UID_KEY);
+    if (appState.session) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(appState.session));
+    } else {
+      localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(WEB_UID_KEY);
+      void idbDelete(SESSION_KEY);
+    }
   } catch {
-    // Ignore storage error
+    // ignore
   }
-  writeIdbSession(null);
-  appState.webUid = '';
-  appState.authToken = '';
-  appState.session = null;
   notifyStateChange();
 }
 
-async function resolveTelegramMiniAppSession(miniCtx) {
-  const { tg, initData, user: tgUser } = miniCtx;
+export async function loadPersistedSession() {
   try {
-    tg.ready?.();
-    tg.expand?.();
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const norm = normalizeSession(parsed);
+        appState.session = norm;
+        appState.needsOnboarding = !norm.user_id || isDefaultPlaceholderName(norm.name);
+        return norm;
+      }
+    }
   } catch {
-    // Ignore WebApp ready errors
+    // fallback to IDB
   }
 
-  const tgId = tgUser?.id ? String(tgUser.id) : '';
-  const fullName = tgUser
-    ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim()
-    : '';
-
-  try {
-    const res = await syncTelegramMiniAppSession(initData, tgUser);
-    const u = res.user || res.profile || res;
-    const resolvedUid = String(res.user_id || u.user_id || tgId || '');
-    const resolvedTgId = String(u.telegram_id || res.telegram_id || tgId || resolvedUid);
-    const sessionPayload = {
-      user_id: resolvedUid,
-      web_uid: resolvedUid,
-      auth_token: res.auth_token || '',
-      name:
-        u.name ||
-        fullName ||
-        tgUser?.username ||
-        (resolvedTgId ? `User ${resolvedTgId.slice(-4)}` : 'Mesgly User'),
-      age: typeof u.age === 'number' ? u.age : null,
-      username: u.username || tgUser?.username || '',
-      coins: typeof res.coins === 'number' ? res.coins : typeof u.coins === 'number' ? u.coins : 0,
-      message_count: Number(u.total_received ?? u.message_count ?? 0),
-      is_vip: Boolean(u.is_vip),
-      vip_tier: u.vip_tier || '',
-      last_spin_at: Number(u.last_spin ?? u.last_spin_at ?? 0),
-      is_connected: true,
-      telegram_uid: resolvedTgId,
-      is_admin: Boolean(res.is_admin === true || u.is_admin === true),
-      profile_completed: true,
-    };
-    saveSession(sessionPayload);
-    return sessionPayload;
-  } catch {
-    if (!tgId) return null;
-    const existing = readStoredSession() || (await readIdbSession());
-    const fallbackSession = {
-      ...(existing && String(existing.telegram_uid) === tgId ? existing : {}),
-      user_id: existing && String(existing.telegram_uid) === tgId ? existing.user_id : tgId,
-      web_uid: existing && String(existing.telegram_uid) === tgId ? existing.web_uid : tgId,
-      auth_token:
-        existing && String(existing.telegram_uid) === tgId ? existing.auth_token || '' : '',
-      name:
-        (existing && String(existing.telegram_uid) === tgId ? existing.name : '') ||
-        fullName ||
-        tgUser?.username ||
-        `User ${tgId.slice(-4)}`,
-      username: tgUser?.username || '',
-      coins:
-        existing && String(existing.telegram_uid) === tgId && typeof existing.coins === 'number'
-          ? existing.coins
-          : 0,
-      message_count:
-        existing && String(existing.telegram_uid) === tgId
-          ? Number(existing.message_count || 0)
-          : 0,
-      is_vip: Boolean(existing?.is_vip),
-      vip_tier: existing?.vip_tier || '',
-      is_connected: true,
-      telegram_uid: tgId,
-      profile_completed: true,
-    };
-    saveSession(fallbackSession);
-    return fallbackSession;
-  }
-}
-
-export async function ensureWebSessionRegistered() {
-  // Priority 1: Telegram Mini App always binds to Telegram user directly
-  const miniCtx = getTelegramWebAppContext();
-  if (miniCtx) {
-    appState.needsOnboarding = false;
-    return resolveTelegramMiniAppSession(miniCtx);
+  const fromIdb = await idbGet(SESSION_KEY);
+  if (fromIdb && typeof fromIdb === 'object') {
+    const norm = normalizeSession(fromIdb);
+    appState.session = norm;
+    appState.needsOnboarding = !norm.user_id || isDefaultPlaceholderName(norm.name);
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(norm));
+    } catch {
+      // ignore
+    }
+    return norm;
   }
 
-  // Priority 2: Recover existing persistent session from localStorage or IndexedDB
-  const existing = readStoredSession() || (await readIdbSession());
-  if (existing) {
-    appState.needsOnboarding = false;
-    saveSession(existing);
-    return existing;
-  }
-
-  // Priority 3: Do NOT register phantom accounts on bare page loads; wait for Name onboarding
-  appState.isRegistering = false;
-  appState.needsOnboarding = true;
-  notifyStateChange();
   return null;
 }
 
-export async function completeOnboardingRegistration({ name, age } = {}) {
-  const cleanName = String(name || '').trim();
-  const numericAge = age !== undefined && age !== null && age !== '' ? Number(age) : null;
-
-  appState.isRegistering = true;
-  appState.registrationError = '';
-  notifyStateChange();
+export async function resolveTelegramMiniAppSession() {
+  const ctx = getTelegramWebAppContext();
+  if (!ctx) return null;
 
   try {
-    const res = await registerWebSession({ name: cleanName, age: numericAge });
-    const u = res.user || {};
-    const uid = String(res.user_id || u.user_id || '');
-    const token = String(res.auth_token || '');
-    if (!uid || !token) {
-      throw new Error('Registration did not return a valid user_id and auth_token.');
-    }
-
-    let finalName = cleanName;
-    let finalAge = numericAge;
-
-    // Ensure backend profile reflects submitted Name & Age even if /register uses defaults
-    appState.authToken = token;
-    try {
-      const profRes = await updateWebProfile(uid, {
-        name: cleanName,
-        age: numericAge || undefined,
-      });
-      const updatedUser = profRes?.user || profRes || {};
-      if (updatedUser.name) finalName = String(updatedUser.name);
-      if (typeof updatedUser.age === 'number') finalAge = updatedUser.age;
-    } catch {
-      // Keep user-supplied name & age locally if profile endpoint temporarily fails
-    }
-
-    const sessionPayload = {
-      user_id: uid,
-      web_uid: uid,
-      auth_token: token,
-      name: finalName || u.name || 'Mesgly User',
-      age: finalAge ?? (typeof u.age === 'number' ? u.age : null),
-      username: u.username || '',
-      coins: typeof res.coins === 'number' ? res.coins : typeof u.coins === 'number' ? u.coins : 10,
-      message_count: Number(u.total_received ?? u.messages_received ?? 0),
-      is_vip: Boolean(u.is_vip),
-      vip_tier: u.vip_tier || '',
-      last_spin_at: Number(u.last_spin ?? 0),
-      is_connected: Boolean(u.is_connected),
-      telegram_uid: u.telegram_id ? String(u.telegram_id) : null,
-      is_admin: Boolean(res.is_admin === true || u.is_admin === true),
-      profile_completed: true,
-    };
-
-    appState.isRegistering = false;
-    appState.needsOnboarding = false;
-    appState.profileData = u;
-    saveSession(sessionPayload);
-    return sessionPayload;
-  } catch (err) {
-    appState.isRegistering = false;
-    appState.registrationError = err.message || 'Unable to register web session.';
-    notifyStateChange();
-    throw err;
+    ctx.tg.ready?.();
+    ctx.tg.expand?.();
+  } catch {
+    // ignore WebApp SDK UI calls
   }
+
+  if (ctx.initData) {
+    try {
+      const data = await syncTelegramMiniAppSession(ctx.initData);
+      const userObj = data?.user || data;
+      if (userObj && (userObj.user_id || userObj.telegram_id)) {
+        const saved = saveSession({
+          ...userObj,
+          auth_token: data?.auth_token || userObj.auth_token || '',
+          is_admin: userObj.is_admin === true || data?.is_admin === true,
+          is_connected: true,
+          platform: 'telegram',
+        });
+        return saved;
+      }
+    } catch {
+      // signature exchange failed; fall back to stored web session if any
+    }
+  }
+
+  return null;
+}
+
+export async function ensureWebSessionRegistered() {
+  // 1. Try Telegram Mini App auto-login first
+  const tmaSession = await resolveTelegramMiniAppSession();
+  if (tmaSession) {
+    appState.needsOnboarding = false;
+    notifyStateChange();
+    return tmaSession;
+  }
+
+  // 2. Load stored web session (do NOT auto-register phantom guest accounts)
+  const stored = await loadPersistedSession();
+  if (stored && stored.user_id && !isDefaultPlaceholderName(stored.name)) {
+    appState.needsOnboarding = false;
+    notifyStateChange();
+    return stored;
+  }
+
+  appState.needsOnboarding = true;
+  notifyStateChange();
+  return appState.session;
+}
+
+export async function completeOnboardingRegistration({ name, age }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName || isDefaultPlaceholderName(cleanName)) {
+    throw new Error('Please enter a valid display name.');
+  }
+
+  const data = await registerWebSession({ name: cleanName, age });
+  const userObj = data?.user || data;
+  const saved = saveSession({
+    ...userObj,
+    user_id: String(userObj?.user_id || data?.user_id || '').trim(),
+    web_uid: String(userObj?.user_id || data?.user_id || '').trim(),
+    name: userObj?.name || cleanName,
+    age: userObj?.age ?? (age ? Number(age) : null),
+    coins: Number(userObj?.coins ?? data?.coins ?? 0),
+    recovery_key: String(data?.recovery_key || userObj?.recovery_key || '').trim(),
+    auth_token: data?.auth_token || userObj?.auth_token || '',
+    is_admin: userObj?.is_admin === true || data?.is_admin === true,
+    platform: 'web',
+  });
+  appState.needsOnboarding = false;
+  notifyStateChange();
+  return saved;
 }
 
 export async function syncLiveProfileFromBrain() {
   const uid = getEffectiveUid();
-  if (!uid || !appState.session) return null;
-
-  appState.profileLoading = true;
-  notifyStateChange();
+  if (!uid) return null;
 
   try {
     const res = await fetchLiveProfile(uid);
-    const p = res?.user || res?.profile || res;
-    if (p && typeof p === 'object') {
-      appState.profileData = p;
-      const incomingName = String(p.name || p.first_name || '').trim();
-      const shouldKeepCustomName =
-        appState.session.profile_completed &&
-        appState.session.name &&
-        (!incomingName || incomingName === 'Mesgly User' || incomingName === 'Mesgly Web');
-
-      const merged = {
-        ...appState.session,
-        name: shouldKeepCustomName ? appState.session.name : incomingName || appState.session.name,
-        age: typeof p.age === 'number' ? p.age : appState.session.age ?? null,
-        username: p.username ?? appState.session.username,
-        vip_tier: p.vip_tier ?? appState.session.vip_tier,
-        coins: typeof p.coins === 'number' ? p.coins : appState.session.coins,
-        message_count:
-          typeof p.total_received === 'number'
-            ? p.total_received
-            : typeof p.message_count === 'number'
-              ? p.message_count
-              : appState.session.message_count,
-        is_vip: typeof p.is_vip === 'boolean' ? p.is_vip : appState.session.is_vip,
-        last_spin_at: Number(p.last_spin ?? p.last_spin_at ?? appState.session.last_spin_at ?? 0),
-      };
-      merged.is_admin = isAdminSession({
-        ...merged,
-        is_admin: p.is_admin === true || appState.session.is_admin === true,
-      });
-      appState.profileLoading = false;
-      saveSession(merged);
-      return merged;
+    const userObj = res?.user || res;
+    if (userObj && (userObj.user_id || userObj.telegram_id || userObj.coins !== undefined)) {
+      return saveSession(userObj);
     }
-
-    appState.profileLoading = false;
-    notifyStateChange();
-    return appState.session;
-  } catch (err) {
-    appState.profileLoading = false;
-    if (err?.isNotFound && appState.session && !appState.session.is_connected) {
-      clearTelegramConnection();
-      return ensureWebSessionRegistered();
-    }
-    notifyStateChange();
-    return appState.session;
+  } catch {
+    // preserve local session if profile temporarily unreachable
   }
+  return appState.session;
 }

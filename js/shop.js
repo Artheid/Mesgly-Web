@@ -3,491 +3,357 @@ import {
   getEffectiveUid,
   formatDateTime,
   copyText,
+  showToast,
   openModal,
   closeModal,
-  showToast,
-  createErrorCopyButton,
 } from './config.js';
 import { fetchStoreData, submitStoreOrder } from './api.js';
-import { subscribeStoreCatalog } from './firebase.js';
+import { openQuickProfileModal } from './home.js';
 
-let storeUnsubscribe = null;
-let storeSyncRequested = false;
-
-function normalizePkg(pkg) {
-  if (!pkg || typeof pkg !== 'object') return pkg;
-  const days = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
-  const priceBdt = Number(pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0);
-  const title = pkg.label || pkg.name || pkg.title || 'Package';
-  const desc = pkg.desc || pkg.description || '';
-  return {
-    ...pkg,
-    name: title,
-    label: title,
-    days,
-    vip_days: days,
-    price_bdt: priceBdt,
-    price: priceBdt,
-    description: desc,
-    desc,
-  };
-}
-
-function ensureStoreRealtimeSubscription() {
-  if (storeSyncRequested) return;
-  storeSyncRequested = true;
-  subscribeStoreCatalog(({ packages, payment_numbers }) => {
-    let changed = false;
-    if (Array.isArray(packages) && packages.length > 0) {
-      appState.storePackages = packages.map(normalizePkg);
-      appState.storeLoading = false;
-      changed = true;
-    }
-    if (payment_numbers !== undefined && payment_numbers) {
-      appState.paymentNumbers = payment_numbers;
-      changed = true;
-    }
-    if (changed && appState.activeModule === 'shop') {
-      const visible = getFilteredPackages();
-      if (
-        visible.length > 0 &&
-        (!appState.selectedPackage || !visible.some((p) => p.id === appState.selectedPackage.id))
-      ) {
-        appState.selectedPackage = visible[0];
-      }
-      renderShop();
-    }
-  })
-    .then((unsub) => {
-      storeUnsubscribe = unsub;
-    })
-    .catch(() => {
-      storeSyncRequested = false;
-    });
-}
-
-function isVipPackage(pkg) {
-  if (!pkg) return false;
-  const type = String(pkg.type || pkg.category || '').toLowerCase();
-  if (type === 'vip') return true;
-  if (type === 'coins' || type === 'coin') return false;
-  return (
-    Boolean(pkg.vip_days || pkg.days || pkg.duration_days) ||
-    String(pkg.label || pkg.name || pkg.title || '').toLowerCase().includes('vip')
-  );
-}
+let activePayMethod = 'bKash';
 
 function getFilteredPackages() {
-  const list = Array.isArray(appState.storePackages) ? appState.storePackages : [];
-  if (list.length === 0) return [];
-  return list.filter((pkg) =>
-    appState.storeTab === 'vip' ? isVipPackage(pkg) : !isVipPackage(pkg)
-  );
-}
-
-export function setShopTab(tabName) {
-  appState.storeTab = tabName === 'vip' ? 'vip' : 'coins';
-  document.querySelectorAll('[data-store-tab]').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.getAttribute('data-store-tab') === appState.storeTab);
-  });
-
-  const visible = getFilteredPackages();
-  if (
-    visible.length > 0 &&
-    (!appState.selectedPackage || !visible.some((p) => p.id === appState.selectedPackage.id))
-  ) {
-    appState.selectedPackage = visible[0];
-  }
-  renderShop();
-}
-
-function updateCheckoutSummary() {
-  const pkg = appState.selectedPackage;
-  const summaryEl = document.getElementById('selected-pack-summary');
-  const modalPackEl = document.getElementById('checkout-modal-pack');
-  if (!pkg) {
-    if (summaryEl) summaryEl.textContent = 'Select a package above to submit your TrxID.';
-    if (modalPackEl) modalPackEl.textContent = '';
-    return;
-  }
-  const priceLabel = pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0;
-  const title = pkg.label || pkg.name || pkg.title || 'Package';
-  const text = `Selected: ${title} (${priceLabel} BDT) — Send Money and enter TrxID.`;
-  if (summaryEl) summaryEl.textContent = text;
-  if (modalPackEl) modalPackEl.textContent = text;
-}
-
-function renderStoreSkeleton(container) {
-  container.innerHTML = '';
-  for (let i = 0; i < 4; i += 1) {
-    const card = document.createElement('div');
-    card.className = 'console-card skeleton-pack';
-    card.innerHTML =
-      '<div class="skeleton-bar w-75 shimmer"></div><div class="skeleton-bar w-45 shimmer"></div><div class="skeleton-btn shimmer"></div>';
-    container.appendChild(card);
-  }
-}
-
-function renderPaymentNumbers(errorMsg = '') {
-  const container = document.getElementById('payment-numbers-grid');
-  if (!container) return;
-  container.innerHTML = '';
-
-  if (errorMsg) {
-    const p = document.createElement('p');
-    p.className = 'panel-subtitle';
-    p.textContent = errorMsg;
-    container.appendChild(p);
-    return;
-  }
-
-  const nums = appState.paymentNumbers;
-  const entries = [];
-  if (nums && typeof nums === 'object') {
-    if (nums.bkash) entries.push({ provider: 'bKash', cls: 'bkash', number: nums.bkash });
-    if (nums.nagad) entries.push({ provider: 'Nagad', cls: 'nagad', number: nums.nagad });
-  }
-
-  if (entries.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'panel-subtitle';
-    p.textContent = 'No active bKash or Nagad payment numbers returned by the server.';
-    container.appendChild(p);
-    return;
-  }
-
-  entries.forEach((entry) => {
-    const card = document.createElement('div');
-    card.className = 'payment-number-card';
-
-    const label = document.createElement('span');
-    label.className = `payment-provider ${entry.cls}`;
-    label.textContent = `${entry.provider} Personal (Send Money)`;
-
-    const row = document.createElement('div');
-    row.className = 'copy-inline-row';
-
-    const code = document.createElement('code');
-    code.className = 'allow-copy payment-code';
-    code.textContent = entry.number;
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn-ghost btn-sm';
-    btn.textContent = 'Copy';
-    btn.addEventListener('click', () => copyText(entry.number, `${entry.provider} number copied!`));
-
-    row.append(code, btn);
-    card.append(label, row);
-    container.appendChild(card);
+  const tab = appState.storeTab || 'coins';
+  return (appState.storePackages || []).filter((p) => {
+    const type = String(p.type || '').toLowerCase();
+    if (tab === 'vip') return type === 'vip';
+    return type !== 'vip';
   });
 }
 
-function renderOrdersTable() {
-  const listEl = document.getElementById('user-orders-list');
-  if (!listEl) return;
-  listEl.innerHTML = '';
+function getSelectedPackage() {
+  const list = appState.storePackages || [];
+  return list.find((p) => String(p.id) === String(appState.selectedPackageId)) || null;
+}
 
-  if (!Array.isArray(appState.storeOrders) || appState.storeOrders.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'panel-subtitle';
-    p.textContent = 'No submitted orders yet.';
-    listEl.appendChild(p);
+function getActivePaymentNumber() {
+  const key = activePayMethod === 'Nagad' ? 'nagad' : 'bkash';
+  return String(appState.paymentNumbers?.[key] || '').trim();
+}
+
+export function renderPaymentModalContent() {
+  const pack = getSelectedPackage();
+  const nameEl = document.getElementById('pay-pack-name');
+  const rewardEl = document.getElementById('pay-pack-reward');
+  const priceEl = document.getElementById('pay-pack-price');
+  const providerLabel = document.getElementById('pay-active-provider-label');
+  const numberEl = document.getElementById('pay-active-number');
+  const copyBtn = document.getElementById('pay-copy-number-btn');
+
+  if (pack) {
+    const isVip = String(pack.type || '').toLowerCase() === 'vip';
+    const days = Number(pack.vip_days ?? pack.days ?? 0);
+    const coins = Number(pack.coins ?? 0);
+    const price = Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0);
+    const title = pack.label || pack.name || 'Package';
+    const desc =
+      pack.desc || pack.description || (isVip ? 'VIP Badge & Perks' : 'Instant Coin Top-Up');
+    const rewardLabel = isVip ? `${days} Days VIP` : `${coins.toLocaleString()} Coins`;
+
+    if (nameEl) nameEl.textContent = title;
+    if (rewardEl) rewardEl.textContent = `${rewardLabel} • ${desc}`;
+    if (priceEl) priceEl.textContent = `৳${price}`;
+  }
+
+  document.querySelectorAll('[data-pay-method]').forEach((tab) => {
+    tab.classList.toggle('is-active', tab.getAttribute('data-pay-method') === activePayMethod);
+  });
+
+  if (providerLabel) {
+    const isNagad = activePayMethod === 'Nagad';
+    providerLabel.textContent = isNagad
+      ? 'Nagad Personal (Send Money)'
+      : 'bKash Personal (Send Money)';
+    providerLabel.classList.toggle('bkash', !isNagad);
+    providerLabel.classList.toggle('nagad', isNagad);
+  }
+
+  const num = getActivePaymentNumber();
+  if (numberEl) {
+    numberEl.textContent = num || 'Unavailable right now';
+  }
+  if (copyBtn) {
+    copyBtn.disabled = !num;
+  }
+}
+
+function openPaymentModalForPack(pack) {
+  if (appState.needsOnboarding || !getEffectiveUid()) {
+    openQuickProfileModal();
     return;
   }
 
-  const table = document.createElement('table');
-  table.className = 'tg-table';
+  appState.selectedPackageId = String(pack.id);
+  const errEl = document.getElementById('recharge-error');
+  const trxEl = document.getElementById('pay-trxid');
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  if (trxEl) trxEl.value = '';
 
-  const thead = document.createElement('thead');
-  const headRow = document.createElement('tr');
-  ['Package', 'Method', 'TrxID', 'Date', 'Status'].forEach((label, idx) => {
-    const th = document.createElement('th');
-    th.textContent = label;
-    if (idx === 4) th.className = 'num-col';
-    headRow.appendChild(th);
-  });
-  thead.appendChild(headRow);
-
-  const tbody = document.createElement('tbody');
-  appState.storeOrders.forEach((order) => {
-    const tr = document.createElement('tr');
-
-    const tdPack = document.createElement('td');
-    tdPack.textContent = order.package_name || order.package_id || 'Package';
-
-    const tdMethod = document.createElement('td');
-    tdMethod.textContent = order.method || '-';
-
-    const tdTrx = document.createElement('td');
-    const code = document.createElement('code');
-    code.className = 'allow-copy mono-code';
-    code.textContent = order.trx_id || '-';
-    tdTrx.appendChild(code);
-
-    const tdDate = document.createElement('td');
-    tdDate.textContent = formatDateTime(order.createdAt || order.created_at);
-
-    const tdStatus = document.createElement('td');
-    tdStatus.className = 'num-col';
-    tdStatus.textContent = order.status || 'pending';
-
-    tr.append(tdPack, tdMethod, tdTrx, tdDate, tdStatus);
-    tbody.appendChild(tr);
-  });
-
-  table.append(thead, tbody);
-  listEl.appendChild(table);
+  renderShopPackages();
+  renderPaymentModalContent();
+  openModal('modal-payment');
 }
 
-export function renderShop(errorMsg = '') {
+export function renderShopPackages() {
   const grid = document.getElementById('store-packages-grid');
   if (!grid) return;
 
-  if (appState.storeLoading) {
-    renderStoreSkeleton(grid);
+  const list = getFilteredPackages();
+  if (list.length === 0) {
+    grid.innerHTML = `
+      <div class="console-card empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <path d="M16 10a4 4 0 0 1-8 0" />
+          </svg>
+        </div>
+        <p class="state-title">No packages available</p>
+        <p class="state-desc">Coin packs and VIP passes will appear here once published.</p>
+      </div>
+    `;
     return;
   }
 
   grid.innerHTML = '';
+  list.forEach((pack) => {
+    const isSelected = String(pack.id) === String(appState.selectedPackageId);
+    const isVip = String(pack.type || '').toLowerCase() === 'vip';
+    const days = Number(pack.vip_days ?? pack.days ?? 0);
+    const coins = Number(pack.coins ?? 0);
+    const price = Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0);
+    const title = pack.label || pack.name || 'Package';
+    const desc =
+      pack.desc || pack.description || (isVip ? 'VIP Badge & Perks' : 'Instant Coin Top-Up');
+    const rewardLabel = isVip ? `${days} Days VIP` : `${coins.toLocaleString()} Coins`;
 
-  if (errorMsg) {
     const card = document.createElement('div');
-    card.className = 'console-card empty-state';
-    const title = document.createElement('h3');
-    title.className = 'state-title';
-    title.textContent = 'Store unavailable';
-    const desc = document.createElement('p');
-    desc.className = 'state-desc allow-copy';
-    desc.textContent = errorMsg;
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-tonal btn-sm';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', loadShopData);
-    const copyBtn = createErrorCopyButton(errorMsg);
-    card.append(title, desc, retryBtn, copyBtn);
+    card.className = `pack-card${isSelected ? ' is-selected' : ''}`;
+
+    card.innerHTML = `
+      <div>
+        <h3 class="pack-title">${escapeHtml(title)}</h3>
+        <p class="pack-reward">${rewardLabel}</p>
+        <p class="pack-benefit">${escapeHtml(desc)}</p>
+      </div>
+      <div class="pack-footer">
+        <span class="pack-price">৳${price}</span>
+        <button type="button" class="btn-primary btn-sm">Buy</button>
+      </div>
+    `;
+
+    card.querySelector('button')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openPaymentModalForPack(pack);
+    });
+
+    card.addEventListener('click', () => {
+      openPaymentModalForPack(pack);
+    });
+
     grid.appendChild(card);
-    renderPaymentNumbers(errorMsg);
-    renderOrdersTable();
+  });
+}
+
+export function renderUserOrders() {
+  const container = document.getElementById('user-orders-list');
+  if (!container) return;
+
+  const orders = Array.isArray(appState.orders) ? appState.orders : [];
+  if (orders.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1Z" />
+            <path d="M8 7h8" />
+            <path d="M8 11h8" />
+            <path d="M8 15h5" />
+          </svg>
+        </div>
+        <p class="state-title">No orders yet</p>
+        <p class="state-desc">Choose a coin pack or VIP pass to submit your first order.</p>
+      </div>
+    `;
     return;
   }
 
-  const packages = getFilteredPackages();
+  container.innerHTML = `
+    <table class="tg-table">
+      <thead>
+        <tr>
+          <th>Package</th>
+          <th>Method</th>
+          <th>TrxID</th>
+          <th>Status</th>
+          <th class="num-col">Date</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${orders
+          .map(
+            (o) => `
+          <tr>
+            <td><strong>${escapeHtml(o.package_name || o.package_id || 'Pack')}</strong></td>
+            <td>${escapeHtml(o.method || '—')}</td>
+            <td class="mono-code">${escapeHtml(o.trx_id || '—')}</td>
+            <td>${escapeHtml(String(o.status || 'pending').toUpperCase())}</td>
+            <td class="num-col">${formatDateTime(o.created_at)}</td>
+          </tr>
+        `
+          )
+          .join('')}
+      </tbody>
+    </table>
+  `;
+}
 
-  if (packages.length === 0) {
-    const card = document.createElement('div');
-    card.className = 'console-card empty-state';
-    const title = document.createElement('h3');
-    title.className = 'state-title';
-    title.textContent =
-      appState.storeTab === 'vip' ? 'No VIP passes available' : 'No coin packs available';
-    const desc = document.createElement('p');
-    desc.className = 'state-desc';
-    desc.textContent = 'No active packages are published in the store catalog yet.';
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-tonal btn-sm';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', loadShopData);
-    card.append(title, desc, retryBtn);
-    grid.appendChild(card);
-  } else {
-    packages.forEach((pkg) => {
-      const selected = appState.selectedPackage?.id === pkg.id;
-      const card = document.createElement('div');
-      card.className = `pack-card${selected ? ' is-selected' : ''}`;
-
-      const info = document.createElement('div');
-      const title = document.createElement('h3');
-      title.className = 'pack-title';
-      title.textContent = pkg.label || pkg.name || pkg.title || 'Package';
-
-      const reward = document.createElement('p');
-      reward.className = 'pack-reward tabular-nums';
-      const vipDays = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
-      reward.textContent = pkg.coins
-        ? `${Number(pkg.coins).toLocaleString()} Coins`
-        : vipDays > 0
-          ? `${vipDays} Days VIP`
-          : '';
-
-      const desc = document.createElement('p');
-      desc.className = 'pack-benefit';
-      desc.textContent = pkg.desc || pkg.description || '';
-
-      info.append(title, reward, desc);
-
-      const footer = document.createElement('div');
-      footer.className = 'pack-footer';
-
-      const price = document.createElement('span');
-      price.className = 'pack-price tabular-nums';
-      price.textContent = `${pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0} BDT`;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = selected ? 'btn-primary btn-sm' : 'btn-tonal btn-sm';
-      btn.textContent = selected ? 'Buy Now' : 'Select';
-      btn.addEventListener('click', () => {
-        appState.selectedPackage = pkg;
-        renderShop();
-        if (selected) openCheckoutModal();
-      });
-
-      footer.append(price, btn);
-      card.append(info, footer);
-      grid.appendChild(card);
-    });
-  }
-
-  updateCheckoutSummary();
-  renderPaymentNumbers();
-  renderOrdersTable();
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 export async function loadShopData() {
-  appState.storeLoading = true;
-  renderShop();
-
+  const uid = getEffectiveUid();
   try {
-    const res = await fetchStoreData(getEffectiveUid());
-    appState.storeSource = res.source || 'api';
-    appState.storePackages = Array.isArray(res.packages) ? res.packages : [];
-    appState.paymentNumbers = res.payment_numbers || null;
-    if (Array.isArray(res.orders) && res.orders.length > 0) {
-      appState.storeOrders = res.orders;
+    const data = await fetchStoreData(uid);
+    if (Array.isArray(data.packages)) {
+      appState.storePackages = data.packages;
     }
-    ensureStoreRealtimeSubscription();
-
-    const visible = getFilteredPackages();
-    if (
-      visible.length > 0 &&
-      (!appState.selectedPackage || !visible.some((p) => p.id === appState.selectedPackage.id))
-    ) {
-      appState.selectedPackage = visible[0];
-    } else if (visible.length === 0 && appState.storePackages.length > 0) {
-      appState.storeTab = isVipPackage(appState.storePackages[0]) ? 'vip' : 'coins';
-      document.querySelectorAll('[data-store-tab]').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.getAttribute('data-store-tab') === appState.storeTab);
-      });
-      appState.selectedPackage = appState.storePackages[0];
+    if (data.payment && (data.payment.bkash || data.payment.nagad)) {
+      appState.paymentNumbers = {
+        bkash: String(data.payment.bkash || '').trim(),
+        nagad: String(data.payment.nagad || '').trim(),
+      };
     }
-
-    appState.storeLoading = false;
-    renderShop();
-  } catch (err) {
-    appState.storeLoading = false;
-    let rawMsg = err.message || 'Could not load store data.';
-    if (rawMsg.startsWith('{')) {
-      try {
-        const parsed = JSON.parse(rawMsg);
-        if (parsed?.error) rawMsg = `${parsed.error} (${parsed.path || 'store'})`;
-      } catch {
-        // Keep raw message
-      }
+    if (Array.isArray(data.orders)) {
+      appState.orders = data.orders;
     }
-    const msg = err.isNotFound
-      ? 'Store endpoint (/api/web/packages) is not active on the backend server yet.'
-      : rawMsg;
-    if (!err.isNotFound) showToast(msg, true);
-    renderShop(msg);
+  } catch {
+    // retain last fetched store state on transient network failure
   }
+
+  renderShopPackages();
+  renderPaymentModalContent();
+  renderUserOrders();
 }
 
-function openCheckoutModal() {
-  if (!appState.selectedPackage) {
-    showToast('Select a package first.', true);
+async function handleOrderSubmit(event) {
+  event.preventDefault();
+  const uid = getEffectiveUid();
+  if (!uid || appState.needsOnboarding) {
+    openQuickProfileModal();
     return;
   }
-  updateCheckoutSummary();
-  const errEl = document.getElementById('recharge-error');
-  if (errEl) errEl.hidden = true;
-  openModal('modal-checkout');
-}
 
-async function handleOrderSubmit(e) {
-  e.preventDefault();
-  const pkg = appState.selectedPackage;
+  const pack = getSelectedPackage();
+  const trxEl = document.getElementById('pay-trxid');
   const errEl = document.getElementById('recharge-error');
   const submitBtn = document.getElementById('store-submit-btn');
-  const method = document.getElementById('pay-method').value;
-  const senderPhone = document.getElementById('pay-sender-phone').value.trim();
-  const trxId = document.getElementById('pay-trxid').value.trim();
+  const trxId = trxEl?.value.trim() || '';
 
-  if (errEl) errEl.hidden = true;
-
-  if (!pkg) {
+  if (!pack) {
     if (errEl) {
-      errEl.textContent = 'Select a package first.';
-      errEl.hidden = false;
-    }
-    return;
-  }
-  if (!senderPhone || !trxId) {
-    if (errEl) {
-      errEl.textContent = 'Enter both your sender mobile number and TrxID.';
+      errEl.textContent = 'Please select a package before submitting.';
       errEl.hidden = false;
     }
     return;
   }
 
-  if (submitBtn) submitBtn.disabled = true;
+  if (!trxId) {
+    if (errEl) {
+      errEl.textContent = 'Please enter your Transaction ID (TrxID).';
+      errEl.hidden = false;
+    }
+    return;
+  }
+
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Submitting...';
+  }
 
   try {
-    const pkgTitle = pkg.label || pkg.name || pkg.title || pkg.id;
-    const pkgDays = Number(pkg.vip_days ?? pkg.days ?? pkg.duration_days ?? 0);
-    const pkgPrice = Number(pkg.price ?? pkg.price_bdt ?? pkg.amount ?? 0);
-    const res = await submitStoreOrder({
-      user_id: getEffectiveUid(),
-      uid: getEffectiveUid(),
-      web_uid: appState.webUid,
-      package_id: pkg.id,
-      package_label: pkgTitle,
-      package_name: pkgTitle,
-      coins: pkg.coins || 0,
-      days: pkgDays,
-      vip_days: pkgDays,
-      price_bdt: pkgPrice,
-      amount: pkgPrice,
-      method,
-      sender_phone: senderPhone,
+    await submitStoreOrder({
+      u: uid,
+      user_id: uid,
+      auth_token: appState.session?.auth_token || '',
+      package_id: pack.id,
+      package_name: pack.label || pack.name || pack.id,
+      price_bdt: Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0),
+      method: activePayMethod,
       trx_id: trxId,
     });
 
-    if (res.order) {
-      appState.storeOrders.unshift(res.order);
-    }
-
-    document.getElementById('recharge-form')?.reset();
-    renderOrdersTable();
-    closeModal('modal-checkout');
-    showToast(res.message || 'Order submitted for verification!');
+    if (trxEl) trxEl.value = '';
+    closeModal('modal-payment');
+    showToast('Payment submitted for verification!');
+    await loadShopData();
   } catch (err) {
-    const msg = err.message || 'Could not submit order.';
     if (errEl) {
-      errEl.textContent = msg;
+      errEl.textContent = err?.message || 'Could not submit payment.';
       errEl.hidden = false;
     }
-    showToast(msg, true);
   } finally {
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Submit Payment';
+    }
   }
 }
 
 export function initShop() {
   document.querySelectorAll('[data-store-tab]').forEach((tab) => {
     tab.addEventListener('click', () => {
-      setShopTab(tab.getAttribute('data-store-tab') || 'coins');
+      appState.storeTab = tab.getAttribute('data-store-tab') || 'coins';
+      document.querySelectorAll('[data-store-tab]').forEach((b) => {
+        b.classList.toggle('is-active', b === tab);
+      });
+      renderShopPackages();
     });
   });
 
-  document.getElementById('open-checkout-modal-btn')?.addEventListener('click', openCheckoutModal);
+  document.querySelectorAll('[data-pay-method]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const next = tab.getAttribute('data-pay-method');
+      if (next === 'bKash' || next === 'Nagad') {
+        activePayMethod = next;
+        renderPaymentModalContent();
+      }
+    });
+  });
+
+  document.getElementById('pay-copy-number-btn')?.addEventListener('click', async () => {
+    const num = getActivePaymentNumber();
+    if (!num) {
+      showToast('Payment number unavailable right now.', true);
+      return;
+    }
+    const ok = await copyText(num);
+    showToast(ok ? `${activePayMethod} number copied!` : 'Failed to copy number.', !ok);
+  });
+
+  document.getElementById('shop-order-history-btn')?.addEventListener('click', () => {
+    renderUserOrders();
+    openModal('modal-order-history');
+    void loadShopData();
+  });
+
   document.getElementById('recharge-form')?.addEventListener('submit', handleOrderSubmit);
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', () => {
-      if (typeof storeUnsubscribe === 'function') storeUnsubscribe();
-    });
-  }
+  renderShopPackages();
+  renderPaymentModalContent();
+  renderUserOrders();
 }

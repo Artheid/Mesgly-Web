@@ -1,28 +1,19 @@
 import {
   appState,
   BOT_COMMANDS,
-  BOT_URL,
-  SUPPORT_URL,
+  CONFESSION_STARTER_PROMPTS,
   getEffectiveUid,
   getSecretLink,
-  isDefaultPlaceholderName,
   formatChatTimestamp,
-  navigateTo,
   copyText,
   showToast,
 } from './config.js';
-import {
-  sendChatCommand,
-  sendWebhookEvent,
-  fetchLiveProfile,
-  executeDailySpin,
-  updateWebProfile,
-} from './api.js';
-import { saveSession, syncLiveProfileFromBrain } from './state.js';
+import { sendChatCommand, sendWebhookEvent, updateWebProfile } from './api.js';
+import { saveSession } from './state.js';
 
-let initialized = false;
-let isSending = false;
-let pendingProfileUpdate = false;
+let profileEditStep = null; // null | 'name' | 'age'
+let pendingProfileName = '';
+let isSheetOpen = false;
 
 function scrollChatToBottom() {
   const feed = document.getElementById('chat-feed');
@@ -30,68 +21,53 @@ function scrollChatToBottom() {
   feed.scrollTop = feed.scrollHeight;
 }
 
-function fillChatInput(text) {
-  const input = document.getElementById('chat-input');
-  if (!input || !text) return;
-  input.value = text;
-  input.focus();
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-function appendChatMessage(sender, text, inlineRows = []) {
+function appendBubble(role, text, buttons = [], timestamp = Date.now()) {
   const feed = document.getElementById('chat-feed');
-  if (!feed) return;
+  if (!feed) return null;
 
   const group = document.createElement('div');
-  group.className = `chat-msg-group ${sender}`;
+  group.className = `chat-msg-group ${role}`;
 
   const bubble = document.createElement('div');
   bubble.className = 'chat-bubble';
 
-  const bodySpan = document.createElement('span');
-  bodySpan.className = 'chat-text allow-copy';
-  bodySpan.textContent = text;
+  const textSpan = document.createElement('span');
+  textSpan.className = 'chat-text allow-copy';
+  textSpan.textContent = String(text || '');
+  bubble.appendChild(textSpan);
 
   const timeSpan = document.createElement('span');
   timeSpan.className = 'chat-time';
-  timeSpan.textContent = formatChatTimestamp();
+  timeSpan.textContent = formatChatTimestamp(timestamp);
+  bubble.appendChild(timeSpan);
 
-  bubble.append(bodySpan, timeSpan);
   group.appendChild(bubble);
 
-  if (sender === 'bot' && Array.isArray(inlineRows) && inlineRows.length > 0) {
+  if (Array.isArray(buttons) && buttons.length > 0) {
     const kb = document.createElement('div');
     kb.className = 'chat-inline-keyboard';
 
-    inlineRows.forEach((row) => {
-      const buttons = Array.isArray(row) ? row : [row];
+    const rows = Array.isArray(buttons[0]) ? buttons : [buttons];
+    rows.forEach((row) => {
       const rowEl = document.createElement('div');
       rowEl.className = 'chat-inline-row';
 
-      buttons.forEach((btnSpec) => {
-        if (btnSpec.href || btnSpec.url) {
-          const a = document.createElement('a');
-          a.className = 'chat-inline-btn';
-          a.href = btnSpec.href || btnSpec.url;
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-          a.textContent = btnSpec.label || btnSpec.text || 'Open';
-          rowEl.appendChild(a);
+      row.forEach((btnCfg) => {
+        if (btnCfg.url) {
+          const link = document.createElement('a');
+          link.className = 'chat-inline-btn';
+          link.href = btnCfg.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = btnCfg.text || 'Open';
+          rowEl.appendChild(link);
         } else {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'chat-inline-btn';
-          b.textContent = btnSpec.label || btnSpec.text || 'Action';
-          b.addEventListener('click', () => {
-            if (typeof btnSpec.onClick === 'function') {
-              btnSpec.onClick();
-            } else if (btnSpec.fill) {
-              fillChatInput(btnSpec.fill);
-            } else if (btnSpec.command) {
-              dispatchChatInput(btnSpec.command);
-            }
-          });
-          rowEl.appendChild(b);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'chat-inline-btn';
+          btn.textContent = btnCfg.text || 'Action';
+          btn.addEventListener('click', () => handleInlineAction(btnCfg));
+          rowEl.appendChild(btn);
         }
       });
 
@@ -103,449 +79,296 @@ function appendChatMessage(sender, text, inlineRows = []) {
 
   feed.appendChild(group);
   scrollChatToBottom();
+  return group;
 }
 
 function appendTypingIndicator() {
   const feed = document.getElementById('chat-feed');
   if (!feed) return null;
-  const row = document.createElement('div');
-  row.className = 'chat-msg-group bot';
-  const bubble = document.createElement('div');
-  bubble.className = 'chat-bubble chat-typing-bubble';
-  bubble.innerHTML =
-    '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
-  row.appendChild(bubble);
-  feed.appendChild(row);
+  const group = document.createElement('div');
+  group.className = 'chat-msg-group bot';
+  group.innerHTML = `
+    <div class="chat-bubble chat-typing-bubble">
+      <span class="typing-dot"></span>
+      <span class="typing-dot"></span>
+      <span class="typing-dot"></span>
+    </div>
+  `;
+  feed.appendChild(group);
   scrollChatToBottom();
-  return row;
+  return group;
 }
 
-function mapSingleButton(btn) {
-  if (btn.url || btn.href) {
-    return { label: btn.text || btn.label, href: btn.url || btn.href };
-  }
-  if (btn.navigate || btn.module) {
-    return {
-      label: btn.text || btn.label,
-      onClick: () => navigateTo(btn.navigate || btn.module),
-    };
-  }
-  if (btn.fill || btn.autofill) {
-    return {
-      label: btn.text || btn.label || 'Fill',
-      fill: btn.fill || btn.autofill,
-    };
-  }
-  if (btn.copy) {
-    return {
-      label: btn.text || btn.label || 'Copy',
-      onClick: () => copyText(btn.copy, 'Copied!'),
-    };
-  }
-  return {
-    label: btn.text || btn.label || 'Run',
-    command: btn.callback_data || btn.command || '',
-  };
-}
-
-function mapBrainInlineButtons(rawButtons) {
-  if (!Array.isArray(rawButtons) || rawButtons.length === 0) return [];
-  return rawButtons.map((item) => {
-    if (Array.isArray(item)) {
-      return item.map((btn) => mapSingleButton(btn));
+function handleInlineAction(btnCfg) {
+  if (btnCfg.fill) {
+    const input = document.getElementById('chat-input');
+    if (input) {
+      input.value = String(btnCfg.fill);
+      input.focus();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    return [mapSingleButton(item)];
-  });
-}
-
-function parseProfileUpdateInput(rawArgs) {
-  const trimmed = String(rawArgs || '').trim();
-  if (!trimmed) return { error: 'Provide a name (min 2 chars), optionally followed by age.' };
-
-  let namePart = trimmed;
-  let ageVal = null;
-
-  if (trimmed.includes(',')) {
-    const parts = trimmed.split(',').map((p) => p.trim());
-    namePart = parts[0] || '';
-    if (parts[1]) {
-      const parsed = Number(parts[1]);
-      if (!Number.isInteger(parsed) || parsed < 10 || parsed > 120) {
-        return { error: 'Age must be a whole number between 10 and 120.' };
-      }
-      ageVal = parsed;
-    }
-  } else {
-    const trailingNum = trimmed.match(/^(.*?)\s+(\d{2,3})$/);
-    if (trailingNum) {
-      const parsed = Number(trailingNum[2]);
-      if (parsed >= 10 && parsed <= 120) {
-        namePart = trailingNum[1].trim();
-        ageVal = parsed;
-      }
-    }
-  }
-
-  if (namePart.length < 2 || isDefaultPlaceholderName(namePart)) {
-    return { error: 'Name must be at least 2 characters.' };
-  }
-
-  return { name: namePart, age: ageVal };
-}
-
-async function applyChatProfileUpdate(rawArgs) {
-  const uid = getEffectiveUid();
-  if (!uid || !appState.session) {
-    appendChatMessage('bot', 'Create your profile on Home first to get your 8-digit Web ID.', [
-      [{ label: 'Go to Home', onClick: () => navigateTo('home') }],
-    ]);
     return;
   }
 
-  const parsed = parseProfileUpdateInput(rawArgs);
-  if (parsed.error) {
-    appendChatMessage('bot', `${parsed.error}\nExample: /profile Rafi, 20`, [
-      [{ label: '✍️ Try "/profile "', fill: '/profile ' }],
-    ]);
-    return;
-  }
-
-  pendingProfileUpdate = false;
-  try {
-    const res = await updateWebProfile(uid, {
-      name: parsed.name,
-      age: parsed.age || undefined,
+  if (btnCfg.copy) {
+    copyText(btnCfg.copy).then((ok) => {
+      showToast(ok ? 'Copied to clipboard!' : 'Copy failed.', !ok);
     });
-    const updatedUser = res?.user || res || {};
-    const finalName = updatedUser.name || parsed.name;
-    const finalAge = typeof updatedUser.age === 'number' ? updatedUser.age : parsed.age;
+    return;
+  }
 
-    saveSession({
-      ...appState.session,
-      name: finalName,
-      age: finalAge ?? appState.session.age ?? null,
-      profile_completed: true,
-    });
+  if (btnCfg.command) {
+    void dispatchChatInput(btnCfg.command);
+    return;
+  }
 
-    const ageStr = finalAge ? `\nAge: ${finalAge}` : '';
-    appendChatMessage('bot', `Profile updated!\nName: ${finalName}${ageStr}`, [
-      [{ label: 'Home Dashboard', onClick: () => navigateTo('home') }],
-    ]);
-  } catch (err) {
-    showToast(err.message || 'Failed to update profile.', true);
-    appendChatMessage('bot', `Could not update profile: ${err.message}`);
+  if (btnCfg.callback_data) {
+    void sendCallbackAction(btnCfg.callback_data, btnCfg.text);
   }
 }
 
-async function resolveCommandLive(rawText) {
-  const trimmed = rawText.trim();
-  const cmd = trimmed.toLowerCase();
+async function sendCallbackAction(callbackData, label) {
   const uid = getEffectiveUid();
-
-  // Dedicated /profile command flow (only place Name & Age can be changed after onboarding)
-  if (cmd === '/profile' || cmd.startsWith('/profile ')) {
-    const args = trimmed.slice('/profile'.length).trim();
-    if (!args) {
-      pendingProfileUpdate = true;
-      const curName = appState.session?.name || 'Not set';
-      const curAge = appState.session?.age ? String(appState.session.age) : 'Not set';
-      appendChatMessage(
-        'bot',
-        `Current Profile:\nName: ${curName}\nAge: ${curAge}\n\nSend your new Name and optional Age now (e.g. Rafi, 20 or Tania):`,
-        [
-          [
-            { label: '✍️ Fill "/profile Name, 20"', fill: '/profile ' },
-            { label: 'Cancel', onClick: () => { pendingProfileUpdate = false; appendChatMessage('bot', 'Profile edit cancelled.'); } },
-          ],
-        ]
-      );
-      return;
-    }
-    await applyChatProfileUpdate(args);
-    return;
-  }
-
-  if (pendingProfileUpdate && !trimmed.startsWith('/')) {
-    await applyChatProfileUpdate(trimmed);
-    return;
-  }
-  pendingProfileUpdate = false;
-
-  sendWebhookEvent(rawText, { command: cmd }).catch(() => {});
-
+  if (label) appendBubble('user', label);
+  const typing = appendTypingIndicator();
   try {
-    const res = await sendChatCommand(uid, rawText);
-    const reply = res.reply || res.message || res.text;
-    if (reply) {
-      const buttons = mapBrainInlineButtons(res.inline_keyboard || res.buttons);
-      appendChatMessage('bot', reply, buttons);
-      if (cmd === '/spin' || cmd === '/wallet' || cmd === '/start') {
-        syncLiveProfileFromBrain();
-      }
-      return;
-    }
+    const res = await sendWebhookEvent({
+      user_id: uid,
+      callback_data: callbackData,
+    });
+    typing?.remove();
+    const replyText = res?.reply || res?.text || res?.message || 'Done.';
+    appendBubble('bot', replyText, res?.buttons || res?.reply_markup?.inline_keyboard || []);
   } catch (err) {
-    if (cmd === '/link') {
-      const link = getSecretLink();
-      appendChatMessage('bot', `Your Personal Secret Link:\n${link}`, [
-        [
-          { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
-          { label: 'Open @MesglyBot', href: BOT_URL },
-        ],
-      ]);
-      return;
-    }
+    typing?.remove();
+    appendBubble('bot', err?.message || 'Could not process action.');
+  }
+}
 
-    if (cmd === '/start') {
-      const link = getSecretLink();
-      const cachedCoins = typeof appState.session?.coins === 'number' ? appState.session.coins : 0;
-      try {
-        const profile = await fetchLiveProfile(uid);
-        const u = profile.user || profile.profile || profile;
-        const coins = typeof u.coins === 'number' ? u.coins : cachedCoins;
-        if (appState.session && typeof u.coins === 'number') {
-          saveSession({ ...appState.session, coins });
-        }
-        appendChatMessage(
-          'bot',
-          `Web ID: ${appState.webUid}\nCoins: ${coins}\nSecret Link:\n${link}`,
-          [
-            [
-              { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
-              { label: 'Check Wallet', command: '/wallet' },
-            ],
-            [{ label: 'Open @MesglyBot', href: BOT_URL }],
-          ]
-        );
-      } catch {
-        appendChatMessage(
-          'bot',
-          `Web ID: ${appState.webUid}\nCoins: ${cachedCoins}\nSecret Link:\n${link}`,
-          [
-            [
-              { label: 'Copy Link', onClick: () => copyText(link, 'Secret link copied!') },
-              { label: 'Open @MesglyBot', href: BOT_URL },
-            ],
-          ]
-        );
-      }
-      return;
-    }
+async function handleProfileCommandFlow(text) {
+  const uid = getEffectiveUid();
+  if (!uid) {
+    appendBubble('bot', 'Create your web profile from Home first before editing.');
+    return true;
+  }
 
-    if (cmd === '/wallet') {
-      const cachedCoins = typeof appState.session?.coins === 'number' ? appState.session.coins : 0;
-      const cachedVip = Boolean(appState.session?.is_vip);
-      try {
-        const profile = await fetchLiveProfile(uid);
-        const u = profile.user || profile.profile || profile;
-        const coins = typeof u.coins === 'number' ? u.coins : cachedCoins;
-        const isVip = typeof u.is_vip === 'boolean' ? u.is_vip : cachedVip;
-        if (appState.session && typeof u.coins === 'number') {
-          saveSession({ ...appState.session, coins: u.coins });
-        }
-        appendChatMessage(
-          'bot',
-          `Wallet Balance: ${coins} Coins\nVIP: ${isVip ? 'Active' : 'Standard'}`,
-          [
-            [
-              { label: 'Recharge Coins', onClick: () => navigateTo('shop') },
-              { label: 'Daily Spin', command: '/spin' },
-            ],
-          ]
-        );
-      } catch {
-        appendChatMessage(
-          'bot',
-          `Wallet Balance: ${cachedCoins} Coins\nVIP: ${cachedVip ? 'Active' : 'Standard'}`,
-          [
-            [
-              { label: 'Recharge Coins', onClick: () => navigateTo('shop') },
-              { label: 'Daily Spin', command: '/spin' },
-            ],
-          ]
-        );
-      }
-      return;
-    }
+  const trimmed = text.trim();
 
-    if (cmd === '/spin') {
-      try {
-        const spinRes = await executeDailySpin(uid);
-        const reward = spinRes.reward ?? spinRes.coins_won ?? 0;
-        if (appState.session) {
-          const nextCoins =
-            typeof spinRes.coins === 'number'
-              ? spinRes.coins
-              : typeof spinRes.balance === 'number'
-                ? spinRes.balance
-                : (appState.session.coins || 0) + reward;
-          saveSession({ ...appState.session, coins: nextCoins, last_spin_at: Date.now() });
-        }
-        appendChatMessage('bot', `Lucky Spin Result: +${reward} Coins!`, [
-          [{ label: 'Check Wallet', command: '/wallet' }],
-        ]);
-      } catch (spinErr) {
-        appendChatMessage(
-          'bot',
-          spinErr.isNotFound
-            ? 'Daily Spin is unavailable right now. Try /spin in @MesglyBot.'
-            : `Daily Spin: ${spinErr.message}`,
-          [[{ label: 'Open @MesglyBot', href: BOT_URL }]]
-        );
-      }
-      return;
-    }
-
-    if (cmd === '/help') {
-      appendChatMessage(
-        'bot',
-        'Available Commands:\n/start — Start bot & get link\n/link — Get your secret link\n/profile — Update your Name & Age\n/wallet — Check coins & recharge\n/spin — Daily 0-500 Lucky Spin\n/help — Rules & Official Support',
-        [
-          [
-            { label: 'Official Support', href: SUPPORT_URL },
-            { label: 'Open @MesglyBot', href: BOT_URL },
-          ],
-        ]
-      );
-      return;
-    }
-
-    const isMissingChat = err.status === 404 || err.isNotFound;
-    if (!isMissingChat) showToast(err.message || 'Chat response unavailable.', true);
-    appendChatMessage(
+  if (trimmed === '/profile') {
+    profileEditStep = 'name';
+    pendingProfileName = '';
+    appendBubble(
       'bot',
-      isMissingChat
-        ? 'Message sent to @MesglyBot. Try /start, /link, /profile, /help or open Telegram.'
-        : `Could not process message: ${err.message}`,
+      `Current profile:\n• Name: ${appState.session?.name || 'Not set'}\n• Age: ${appState.session?.age || 'Not set'}\n\nSend your new display name now (or tap Skip Name to keep current).`,
       [
         [
-          { label: '/help', command: '/help' },
-          { label: 'Open @MesglyBot', href: BOT_URL },
+          { text: 'Skip Name', fill: appState.session?.name || 'Guest' },
+          { text: 'Cancel', command: '/cancel' },
         ],
       ]
     );
+    return true;
   }
+
+  if (trimmed === '/cancel' && profileEditStep) {
+    profileEditStep = null;
+    pendingProfileName = '';
+    appendBubble('bot', 'Profile update cancelled.');
+    return true;
+  }
+
+  if (profileEditStep === 'name') {
+    pendingProfileName = trimmed;
+    profileEditStep = 'age';
+    appendBubble(
+      'bot',
+      `Got it! New name: "${pendingProfileName}".\nNow enter your age (e.g. 20), or tap Save Without Age:`,
+      [
+        [
+          { text: '18', fill: '18' },
+          { text: '21', fill: '21' },
+          { text: 'Save Without Age', command: '/skip-age' },
+        ],
+      ]
+    );
+    return true;
+  }
+
+  if (profileEditStep === 'age') {
+    const skipAge = trimmed === '/skip-age' || trimmed.toLowerCase() === 'skip';
+    const ageVal = skipAge ? null : Number(trimmed);
+    if (!skipAge && (Number.isNaN(ageVal) || ageVal < 13 || ageVal > 99)) {
+      appendBubble('bot', 'Please enter a valid age between 13 and 99, or tap /skip-age.');
+      return true;
+    }
+
+    const typing = appendTypingIndicator();
+    try {
+      const res = await updateWebProfile(uid, {
+        name: pendingProfileName,
+        age: ageVal,
+      });
+      typing?.remove();
+      const updatedUser = res?.user || {};
+      saveSession({
+        name: updatedUser.name || pendingProfileName,
+        age: updatedUser.age ?? ageVal,
+      });
+      profileEditStep = null;
+      pendingProfileName = '';
+      appendBubble(
+        'bot',
+        `✅ Profile updated!\n• Name: ${appState.session.name}\n• Age: ${appState.session.age || 'Hidden'}`
+      );
+    } catch (err) {
+      typing?.remove();
+      profileEditStep = null;
+      appendBubble('bot', err?.message || 'Failed to update profile.');
+    }
+    return true;
+  }
+
+  return false;
 }
 
 export async function dispatchChatInput(rawText) {
   const text = String(rawText || '').trim();
-  if (!text || isSending) return;
+  if (!text) return;
 
-  isSending = true;
-  appendChatMessage('user', text);
-  const typingNode = appendTypingIndicator();
+  appendBubble('user', text);
 
+  if (await handleProfileCommandFlow(text)) {
+    return;
+  }
+
+  const uid = getEffectiveUid();
+  if (text === '/link') {
+    const link = getSecretLink();
+    if (!link) {
+      appendBubble('bot', 'Activate your profile from Home to generate your secret link.');
+      return;
+    }
+    appendBubble('bot', `Your anonymous confession link:\n${link}`, [
+      [{ text: '📋 Copy Secret Link', copy: link }],
+    ]);
+    return;
+  }
+
+  if (text === '/help') {
+    appendBubble(
+      'bot',
+      'Available MesglyBot commands:\n• /link — Get your confession link\n• /messages — View anonymous messages\n• /profile — Edit display name & age\n• /spin — Daily lucky coin spin\n• /coins — Check wallet & VIP status',
+      [
+        [
+          { text: '🔗 My Link', command: '/link' },
+          { text: '✏️ Edit Profile', command: '/profile' },
+        ],
+        CONFESSION_STARTER_PROMPTS.slice(0, 2).map((p) => ({
+          text: `Fill: ${p.slice(0, 22)}...`,
+          fill: p,
+        })),
+      ]
+    );
+    return;
+  }
+
+  const typing = appendTypingIndicator();
   try {
-    await resolveCommandLive(text);
-  } finally {
-    typingNode?.remove();
-    isSending = false;
+    const res = await sendChatCommand(uid, text);
+    typing?.remove();
+    const reply = res?.reply || res?.text || res?.message || 'Command processed.';
+    const buttons = res?.buttons || res?.reply_markup?.inline_keyboard || [];
+    if (res?.coins !== undefined) {
+      saveSession({ coins: Number(res.coins) });
+    }
+    appendBubble('bot', reply, buttons);
+  } catch (err) {
+    typing?.remove();
+    appendBubble('bot', err?.message || 'MesglyBot could not reach the server right now.');
   }
 }
 
 export function openCommandSheet() {
   const sheet = document.getElementById('chat-command-sheet');
   const backdrop = document.getElementById('chat-sheet-backdrop');
-  const btn = document.getElementById('chat-cmd-btn');
   if (!sheet || !backdrop) return;
+  isSheetOpen = true;
   backdrop.hidden = false;
   sheet.hidden = false;
-  window.requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
     backdrop.classList.add('is-open');
     sheet.classList.add('is-open');
   });
-  if (btn) btn.setAttribute('aria-expanded', 'true');
 }
 
 export function closeCommandSheet() {
   const sheet = document.getElementById('chat-command-sheet');
   const backdrop = document.getElementById('chat-sheet-backdrop');
-  const btn = document.getElementById('chat-cmd-btn');
   if (!sheet || !backdrop) return;
+  isSheetOpen = false;
   backdrop.classList.remove('is-open');
   sheet.classList.remove('is-open');
-  if (btn) btn.setAttribute('aria-expanded', 'false');
-  window.setTimeout(() => {
-    if (!sheet.classList.contains('is-open')) {
-      sheet.hidden = true;
+  setTimeout(() => {
+    if (!isSheetOpen) {
       backdrop.hidden = true;
+      sheet.hidden = true;
     }
-  }, 220);
+  }, 190);
+}
+
+export function focusChatInput() {
+  document.getElementById('chat-input')?.focus();
 }
 
 function renderCommandSheetList() {
-  const listEl = document.getElementById('chat-command-list');
-  if (!listEl) return;
-  listEl.innerHTML = '';
-
+  const list = document.getElementById('chat-command-list');
+  if (!list) return;
+  list.innerHTML = '';
   BOT_COMMANDS.forEach((item) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'cmd-sheet-item';
-
-    const cmdCode = document.createElement('span');
-    cmdCode.className = 'cmd-sheet-name';
-    cmdCode.textContent = item.command;
-
-    const descSpan = document.createElement('span');
-    descSpan.className = 'cmd-sheet-desc';
-    descSpan.textContent = item.description;
-
-    btn.append(cmdCode, descSpan);
+    btn.innerHTML = `
+      <span class="cmd-sheet-name">${item.command}</span>
+      <span class="cmd-sheet-desc">${item.description}</span>
+    `;
     btn.addEventListener('click', () => {
       closeCommandSheet();
-      dispatchChatInput(item.command);
+      void dispatchChatInput(item.command);
     });
-
-    listEl.appendChild(btn);
+    list.appendChild(btn);
   });
-}
-
-export function focusChatInput() {
-  scrollChatToBottom();
-  document.getElementById('chat-input')?.focus();
 }
 
 export function initChat() {
   renderCommandSheetList();
 
-  if (!initialized) {
-    initialized = true;
-    appendChatMessage(
-      'bot',
-      'Welcome to @MesglyBot.\nTap [/] below or choose a quick command.',
+  appendBubble(
+    'bot',
+    'Welcome to MesglyBot! Tap the / button for quick commands, or type /profile anytime to update your display name & age.',
+    [
       [
-        [
-          { label: '/start', command: '/start' },
-          { label: '/profile', command: '/profile' },
-        ],
-        [
-          { label: '/wallet', command: '/wallet' },
-          { label: '✍️ Fill /profile', fill: '/profile ' },
-        ],
-      ]
-    );
-  }
+        { text: '🔗 My Secret Link', command: '/link' },
+        { text: '✏️ Edit Profile', command: '/profile' },
+      ],
+    ]
+  );
 
   document.getElementById('chat-cmd-btn')?.addEventListener('click', () => {
-    const sheet = document.getElementById('chat-command-sheet');
-    if (sheet?.classList.contains('is-open')) {
-      closeCommandSheet();
-    } else {
-      openCommandSheet();
-    }
+    if (isSheetOpen) closeCommandSheet();
+    else openCommandSheet();
   });
 
-  document.getElementById('chat-sheet-backdrop')?.addEventListener('click', closeCommandSheet);
   document.getElementById('chat-sheet-close')?.addEventListener('click', closeCommandSheet);
+  document.getElementById('chat-sheet-backdrop')?.addEventListener('click', closeCommandSheet);
 
-  document.getElementById('chat-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
+  document.getElementById('chat-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
     const input = document.getElementById('chat-input');
-    const text = input ? input.value.trim() : '';
-    if (!text) return;
-    if (input) input.value = '';
+    const value = input?.value.trim() || '';
+    if (!value) return;
+    input.value = '';
     closeCommandSheet();
-    dispatchChatInput(text);
+    await dispatchChatInput(value);
   });
 }

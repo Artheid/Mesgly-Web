@@ -1,32 +1,26 @@
 import {
   appState,
+  PREF_COMPACT_KEY,
+  PREF_TOAST_KEY,
   getEffectiveUid,
   getSecretLink,
-  isAdminSession,
-  notifyStateChange,
+  copyText,
   showToast,
 } from './config.js';
 import { requestOtpCode, verifyOtpCode } from './api.js';
-import {
-  saveSession,
-  clearTelegramConnection,
-  ensureWebSessionRegistered,
-  syncLiveProfileFromBrain,
-} from './state.js';
+import { saveSession, clearTelegramConnection } from './state.js';
 
-const authState = {
-  phase: 'request', // 'request' | 'verify'
-  pendingTelegramId: '',
-  isSubmitting: false,
-};
+let pendingTelegramTarget = '';
+let authPhase = 'request'; // 'request' | 'verify'
+let onAuthSyncCallback = null;
 
 function getOtpBoxes() {
   return Array.from(document.querySelectorAll('#otp-boxes-grid .otp-box'));
 }
 
-function getOtpCodeValue() {
+function getOtpValue() {
   return getOtpBoxes()
-    .map((box) => box.value.trim())
+    .map((input) => input.value.trim())
     .join('');
 }
 
@@ -36,275 +30,232 @@ function clearOtpBoxes() {
   });
 }
 
-function setAuthError(elId, message) {
-  const el = document.getElementById(elId);
-  if (!el) return;
-  if (!message) {
-    el.textContent = '';
-    el.hidden = true;
-  } else {
-    el.textContent = message;
-    el.hidden = false;
-  }
-}
-
-export function renderAuthView() {
-  const s = appState.session;
-  const connectedCard = document.getElementById('auth-connected-card');
-  const requestCard = document.getElementById('auth-request-card');
-  const verifyCard = document.getElementById('auth-verify-card');
-
-  const webUidEl = document.getElementById('settings-web-uid');
-  const linkCodeEl = document.getElementById('settings-secret-link');
-  const displayNameEl = document.getElementById('settings-display-name');
-  const userAgeEl = document.getElementById('settings-user-age');
-
-  if (displayNameEl) displayNameEl.textContent = s?.name || 'Mesgly User';
-  if (userAgeEl) userAgeEl.textContent = s?.age ? String(s.age) : '—';
-  if (webUidEl) webUidEl.textContent = appState.webUid || s?.user_id || s?.web_uid || '—';
-  if (linkCodeEl) linkCodeEl.textContent = getSecretLink() || '—';
-
-  if (!connectedCard || !requestCard || !verifyCard) return;
-
-  if (s?.is_connected && s?.telegram_uid) {
-    connectedCard.hidden = false;
-    requestCard.hidden = true;
-    verifyCard.hidden = true;
-
-    const nameEl = document.getElementById('auth-connected-name');
-    const handleEl = document.getElementById('auth-connected-handle');
-    const uidEl = document.getElementById('auth-connected-uid');
-    const connWebUidEl = document.getElementById('auth-connected-webuid');
-
-    if (nameEl) nameEl.textContent = s.name || 'Telegram Verified';
-    if (handleEl) {
-      handleEl.textContent = s.username
-        ? `@${String(s.username).replace(/^@+/, '')}`
-        : `UID ${s.telegram_uid}`;
-    }
-    if (uidEl) uidEl.textContent = String(s.telegram_uid);
-    if (connWebUidEl) connWebUidEl.textContent = appState.webUid || s.user_id || s.web_uid || '—';
-    return;
-  }
-
-  connectedCard.hidden = true;
-  requestCard.hidden = authState.phase !== 'request';
-  verifyCard.hidden = authState.phase !== 'verify';
-
-  const targetLabel = document.getElementById('auth-otp-target');
-  if (targetLabel) {
-    targetLabel.textContent = authState.pendingTelegramId || 'your Telegram account';
-  }
-}
-
-async function handleRequestOtpSubmit(e) {
-  e.preventDefault();
-  if (authState.isSubmitting) return;
-
-  setAuthError('auth-request-error', '');
-  const inputEl = document.getElementById('auth-telegram-input');
-  const rawInput = inputEl ? inputEl.value.trim() : '';
-
-  if (!rawInput || /\s/.test(rawInput)) {
-    setAuthError('auth-request-error', 'Enter a valid Telegram @username or numeric UID.');
-    return;
-  }
-
-  const submitBtn = document.getElementById('auth-request-btn');
-  const spinner = document.getElementById('auth-request-spinner');
-  authState.isSubmitting = true;
-  if (submitBtn) submitBtn.disabled = true;
-  if (spinner) spinner.hidden = false;
-
-  try {
-    await requestOtpCode(rawInput, appState.webUid || getEffectiveUid());
-    authState.pendingTelegramId = rawInput;
-    authState.phase = 'verify';
-    clearOtpBoxes();
-    setAuthError('auth-verify-error', '');
-    renderAuthView();
-    showToast('6-digit OTP sent to @MesglyBot on Telegram.');
-    window.setTimeout(() => getOtpBoxes()[0]?.focus(), 80);
-  } catch (err) {
-    const msg = err.message || 'Could not request verification OTP.';
-    setAuthError('auth-request-error', msg);
-    showToast(msg, true);
-  } finally {
-    authState.isSubmitting = false;
-    if (submitBtn) submitBtn.disabled = false;
-    if (spinner) spinner.hidden = true;
-  }
-}
-
-async function handleVerifyOtpSubmit(e, onMergedCallback) {
-  e.preventDefault();
-  if (authState.isSubmitting) return;
-
-  setAuthError('auth-verify-error', '');
-  const code = getOtpCodeValue();
-
-  if (!/^\d{6}$/.test(code)) {
-    setAuthError('auth-verify-error', 'Enter all 6 digits of the OTP from @MesglyBot.');
-    return;
-  }
-
-  const verifyBtn = document.getElementById('auth-verify-btn');
-  const spinner = document.getElementById('auth-verify-spinner');
-  authState.isSubmitting = true;
-  if (verifyBtn) verifyBtn.disabled = true;
-  if (spinner) spinner.hidden = false;
-
-  try {
-    const res = await verifyOtpCode(
-      code,
-      appState.webUid || getEffectiveUid(),
-      authState.pendingTelegramId
-    );
-    if (!res || (res.success !== true && res.ok !== true)) {
-      throw new Error(res?.error || 'OTP verification failed.');
-    }
-
-    const user = res.user || res.profile || res;
-    const resolvedUid = String(
-      user.telegram_id ||
-        user.telegram_uid ||
-        res.telegram_id ||
-        res.user_id ||
-        user.uid ||
-        user.id ||
-        authState.pendingTelegramId
-    );
-    const resolvedUsername = String(
-      user.username || (authState.pendingTelegramId.startsWith('@') ? authState.pendingTelegramId.slice(1) : '')
-    );
-    const serverAdmin = Boolean(res.is_admin === true || user.is_admin === true);
-    const resolvedUserId = String(res.user_id || user.user_id || appState.webUid || resolvedUid);
-
-    const verifiedSession = {
-      ...(appState.session || {}),
-      user_id: resolvedUserId,
-      web_uid: appState.webUid || resolvedUserId,
-      auth_token: res.auth_token || appState.authToken || appState.session?.auth_token || '',
-      is_connected: true,
-      is_admin: serverAdmin,
-      telegram_uid: resolvedUid,
-      username: resolvedUsername,
-      name: user.name || user.first_name || appState.session?.name || 'Telegram User',
-      coins:
-        typeof res.coins === 'number'
-          ? res.coins
-          : typeof user.coins === 'number'
-            ? user.coins
-            : appState.session?.coins ?? 0,
-      message_count:
-        typeof user.total_received === 'number'
-          ? user.total_received
-          : typeof user.message_count === 'number'
-            ? user.message_count
-            : appState.session?.message_count ?? 0,
-      is_vip: typeof user.is_vip === 'boolean' ? user.is_vip : Boolean(appState.session?.is_vip),
-      last_spin_at: Number(user.last_spin ?? user.last_spin_at ?? appState.session?.last_spin_at ?? 0),
-    };
-    const isAdmin = isAdminSession(verifiedSession);
-    verifiedSession.is_admin = isAdmin;
-
-    saveSession(verifiedSession);
-    authState.phase = 'request';
-    authState.pendingTelegramId = '';
-    clearOtpBoxes();
-    renderAuthView();
-    showToast(isAdmin ? 'Telegram & Master Admin verified!' : 'Telegram verified and linked!');
-
-    if (typeof onMergedCallback === 'function') {
-      onMergedCallback();
-    } else {
-      syncLiveProfileFromBrain();
-    }
-  } catch (err) {
-    const msg = err.message || 'Invalid or expired 6-digit OTP.';
-    setAuthError('auth-verify-error', msg);
-    showToast(msg, true);
-  } finally {
-    authState.isSubmitting = false;
-    if (verifyBtn) verifyBtn.disabled = false;
-    if (spinner) spinner.hidden = true;
-  }
-}
-
-function bindOtpBoxes() {
+function wireOtpBoxes() {
   const boxes = getOtpBoxes();
   boxes.forEach((box, idx) => {
     box.addEventListener('input', () => {
-      box.value = box.value.replace(/\D/g, '').slice(-1);
-      setAuthError('auth-verify-error', '');
+      const digits = box.value.replace(/\D/g, '');
+      box.value = digits.slice(-1);
       if (box.value && idx < boxes.length - 1) {
         boxes[idx + 1].focus();
       }
     });
 
-    box.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace' && !box.value && idx > 0) {
+    box.addEventListener('keydown', (event) => {
+      if (event.key === 'Backspace' && !box.value && idx > 0) {
         boxes[idx - 1].focus();
-        boxes[idx - 1].value = '';
       }
     });
 
-    box.addEventListener('paste', (e) => {
-      const pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+    box.addEventListener('paste', (event) => {
+      const pasted = (event.clipboardData?.getData('text') || '').replace(/\D/g, '');
       if (!pasted) return;
-      e.preventDefault();
-      boxes.forEach((b, i) => {
-        b.value = pasted[i] || '';
-      });
-      boxes[Math.min(pasted.length, boxes.length - 1)]?.focus();
+      event.preventDefault();
+      for (let i = 0; i < boxes.length; i++) {
+        boxes[i].value = pasted[i] || '';
+      }
+      const nextFocus = Math.min(pasted.length, boxes.length - 1);
+      boxes[nextFocus]?.focus();
     });
   });
 }
 
+export function renderAuthView() {
+  const session = appState.session;
+  const uid = getEffectiveUid(session);
+  const connected = Boolean(session?.is_connected);
+
+  const displayNameEl = document.getElementById('settings-display-name');
+  const ageEl = document.getElementById('settings-user-age');
+  const webUidEl = document.getElementById('settings-web-uid');
+  const secretLinkEl = document.getElementById('settings-secret-link');
+
+  if (displayNameEl) displayNameEl.textContent = session?.name || 'Not set';
+  if (ageEl) ageEl.textContent = session?.age ? String(session.age) : 'Hidden';
+  if (webUidEl) webUidEl.textContent = uid || 'Not registered';
+  if (secretLinkEl) secretLinkEl.textContent = uid ? getSecretLink(session) : '—';
+
+  const connectedCard = document.getElementById('auth-connected-card');
+  const requestCard = document.getElementById('auth-request-card');
+  const verifyCard = document.getElementById('auth-verify-card');
+
+  if (connectedCard) connectedCard.hidden = !connected;
+  if (requestCard) requestCard.hidden = connected || authPhase !== 'request';
+  if (verifyCard) verifyCard.hidden = connected || authPhase !== 'verify';
+
+  if (connected) {
+    const connName = document.getElementById('auth-connected-name');
+    const connHandle = document.getElementById('auth-connected-handle');
+    const connUid = document.getElementById('auth-connected-uid');
+    const connWebUid = document.getElementById('auth-connected-webuid');
+
+    if (connName) connName.textContent = session?.name || 'Telegram User';
+    if (connHandle) {
+      connHandle.textContent = session?.username
+        ? `@${String(session.username).replace(/^@/, '')}`
+        : '—';
+    }
+    if (connUid) connUid.textContent = session?.telegram_id || uid || '—';
+    if (connWebUid) connWebUid.textContent = session?.web_uid || uid || '—';
+  }
+}
+
+async function handleRequestOtpSubmit(event) {
+  event.preventDefault();
+  const input = document.getElementById('auth-telegram-input');
+  const errEl = document.getElementById('auth-request-error');
+  const btn = document.getElementById('auth-request-btn');
+  const spinner = document.getElementById('auth-request-spinner');
+  const target = input?.value.trim() || '';
+
+  if (!target) return;
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  if (btn) btn.disabled = true;
+  if (spinner) spinner.hidden = false;
+
+  try {
+    await requestOtpCode(target, getEffectiveUid());
+    pendingTelegramTarget = target;
+    authPhase = 'verify';
+
+    const otpTargetEl = document.getElementById('auth-otp-target');
+    if (otpTargetEl) otpTargetEl.textContent = target;
+
+    clearOtpBoxes();
+    renderAuthView();
+    getOtpBoxes()[0]?.focus();
+    showToast('6-digit OTP sent via @MesglyBot in Telegram!');
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || 'Could not send OTP. Start @MesglyBot first.';
+      errEl.hidden = false;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    if (spinner) spinner.hidden = true;
+  }
+}
+
+async function handleVerifyOtpSubmit(event) {
+  event.preventDefault();
+  const otp = getOtpValue();
+  const errEl = document.getElementById('auth-verify-error');
+  const btn = document.getElementById('auth-verify-btn');
+  const spinner = document.getElementById('auth-verify-spinner');
+
+  if (otp.length !== 6) {
+    if (errEl) {
+      errEl.textContent = 'Enter all 6 digits of your Telegram OTP code.';
+      errEl.hidden = false;
+    }
+    return;
+  }
+
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  if (btn) btn.disabled = true;
+  if (spinner) spinner.hidden = false;
+
+  try {
+    const res = await verifyOtpCode(pendingTelegramTarget, otp, getEffectiveUid());
+    const userObj = res?.user || res;
+    saveSession({
+      ...userObj,
+      auth_token: res?.auth_token || userObj?.auth_token || '',
+      is_admin: userObj?.is_admin === true || res?.is_admin === true,
+      is_connected: true,
+      platform: 'telegram',
+    });
+    authPhase = 'request';
+    renderAuthView();
+    showToast('Telegram account verified & linked!');
+    if (typeof onAuthSyncCallback === 'function') {
+      await onAuthSyncCallback();
+    }
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || 'Invalid or expired OTP code.';
+      errEl.hidden = false;
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    if (spinner) spinner.hidden = true;
+  }
+}
+
 export function initAuth({ onAuthenticatedSync } = {}) {
-  document.getElementById('auth-request-form')?.addEventListener('submit', handleRequestOtpSubmit);
-  document.getElementById('auth-verify-form')?.addEventListener('submit', (e) =>
-    handleVerifyOtpSubmit(e, onAuthenticatedSync)
-  );
+  onAuthSyncCallback = onAuthenticatedSync || null;
+
+  wireOtpBoxes();
+
+  document
+    .getElementById('auth-request-form')
+    ?.addEventListener('submit', handleRequestOtpSubmit);
+
+  document
+    .getElementById('auth-verify-form')
+    ?.addEventListener('submit', handleVerifyOtpSubmit);
 
   document.getElementById('auth-back-btn')?.addEventListener('click', () => {
-    authState.phase = 'request';
-    setAuthError('auth-verify-error', '');
+    authPhase = 'request';
     clearOtpBoxes();
     renderAuthView();
   });
 
   document.getElementById('auth-resend-btn')?.addEventListener('click', async () => {
-    if (!authState.pendingTelegramId || authState.isSubmitting) return;
-    authState.isSubmitting = true;
-    setAuthError('auth-verify-error', '');
+    if (!pendingTelegramTarget) return;
+    const resendBtn = document.getElementById('auth-resend-btn');
+    if (resendBtn) resendBtn.disabled = true;
     try {
-      await requestOtpCode(authState.pendingTelegramId, appState.webUid || getEffectiveUid());
+      await requestOtpCode(pendingTelegramTarget, getEffectiveUid());
       clearOtpBoxes();
-      showToast('New 6-digit OTP sent to @MesglyBot.');
       getOtpBoxes()[0]?.focus();
+      showToast('A fresh OTP was sent via @MesglyBot.');
     } catch (err) {
-      const msg = err.message || 'Failed to resend OTP.';
-      setAuthError('auth-verify-error', msg);
-      showToast(msg, true);
+      showToast(err?.message || 'Failed to resend OTP.', true);
     } finally {
-      authState.isSubmitting = false;
+      if (resendBtn) resendBtn.disabled = false;
     }
   });
 
-  document.getElementById('auth-logout-btn')?.addEventListener('click', async () => {
+  document.getElementById('auth-logout-btn')?.addEventListener('click', () => {
     clearTelegramConnection();
-    authState.phase = 'request';
-    authState.pendingTelegramId = '';
-    await ensureWebSessionRegistered();
-    notifyStateChange();
+    authPhase = 'request';
     renderAuthView();
-    showToast('Telegram unlinked.');
-    if (typeof onAuthenticatedSync === 'function') {
-      onAuthenticatedSync();
-    }
+    showToast('Telegram account unlinked.');
   });
 
-  bindOtpBoxes();
+  document.getElementById('settings-copy-link-btn')?.addEventListener('click', async () => {
+    const link = getSecretLink();
+    if (!link) return;
+    const ok = await copyText(link);
+    showToast(ok ? 'Link copied!' : 'Failed to copy link.', !ok);
+  });
+
+  const compactToggle = document.getElementById('pref-compact-inbox');
+  if (compactToggle) {
+    compactToggle.checked = localStorage.getItem(PREF_COMPACT_KEY) === 'true';
+    compactToggle.addEventListener('change', () => {
+      const next = compactToggle.checked;
+      localStorage.setItem(PREF_COMPACT_KEY, String(next));
+      document.getElementById('messages-list')?.classList.toggle('is-compact-inbox', next);
+      showToast(next ? 'Compact inbox enabled' : 'Standard inbox spacing');
+    });
+  }
+
+  const toastToggle = document.getElementById('pref-toast-alerts');
+  if (toastToggle) {
+    toastToggle.checked = localStorage.getItem(PREF_TOAST_KEY) !== 'false';
+    toastToggle.addEventListener('change', () => {
+      localStorage.setItem(PREF_TOAST_KEY, String(toastToggle.checked));
+      if (toastToggle.checked) showToast('Toast alerts enabled');
+    });
+  }
+
   renderAuthView();
 }
