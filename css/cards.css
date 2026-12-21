@@ -1032,11 +1032,37 @@
   color: var(--tg-text-muted);
 }
 
+.prompt-card {
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(139, 92, 246, 0.08);
+  border: 1px solid rgba(139, 92, 246, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prompt-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.prompt-kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--tg-blue-text);
+}
+
 .composer-box {
   padding: 16px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--tg-border);
+  transition: border-color 0.15s ease;
 }
 
 .composer-box:focus-within {
@@ -1052,33 +1078,40 @@
 
 .prompt-question {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 600;
+  line-height: 1.45;
   color: #ffffff;
-  flex: 1;
-  cursor: pointer;
-}
-
-.prompt-question:hover {
-  color: #e9d5ff;
 }
 
 .prompt-chips-scroll {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 8px;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.prompt-chips-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .prompt-tap-chip {
   min-height: 36px;
-  padding: 6px 12px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 12px;
   border: 1px solid var(--tg-border);
-  background: #1c1c22;
+  background: #18181f;
   color: var(--tg-text-secondary);
   font-size: 0.8rem;
   font-weight: 500;
-  text-align: left;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
@@ -1089,15 +1122,22 @@
   color: #ffffff;
 }
 
+.prompt-tap-chip.is-selected {
+  background: var(--flow-gradient);
+  border-color: transparent;
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .dice-btn {
-  min-height: 40px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 12px;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
   border: 1px solid rgba(139, 92, 246, 0.35);
   background: rgba(139, 92, 246, 0.16);
   color: #e9d5ff;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -1106,6 +1146,11 @@
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.15s ease;
+}
+
+.dice-btn .svg-icon {
+  width: 16px;
+  height: 16px;
 }
 
 .dice-btn:hover {

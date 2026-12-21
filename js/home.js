@@ -9,6 +9,7 @@ import {
   showToast,
   openModal,
   closeModal,
+  navigateTo,
 } from './config.js';
 import { executeDailySpin } from './api.js';
 import { saveSession, completeOnboardingRegistration } from './state.js';
@@ -404,6 +405,11 @@ export function initHome({ onProfileCreated } = {}) {
   document
     .getElementById('quick-profile-form')
     ?.addEventListener('submit', handleQuickProfileSubmit);
+
+  document.getElementById('quick-profile-link-tg-btn')?.addEventListener('click', () => {
+    closeModal('modal-quick-profile');
+    navigateTo('auth');
+  });
 
   document.getElementById('copy-link-btn')?.addEventListener('click', async () => {
     const link = getSecretLink();

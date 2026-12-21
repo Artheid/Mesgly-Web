@@ -7,9 +7,11 @@ import {
   formatChatTimestamp,
   copyText,
   showToast,
+  navigateTo,
 } from './config.js';
 import { sendChatCommand, sendWebhookEvent, updateWebProfile } from './api.js';
-import { saveSession } from './state.js';
+import { saveSession, syncLiveProfileFromBrain } from './state.js';
+import { syncMessagesFromBrain } from './messages.js';
 
 let profileEditStep = null; // null | 'name' | 'age'
 let pendingProfileName = '';
@@ -284,8 +286,89 @@ export async function dispatchChatInput(rawText) {
     appendBubble('bot', reply, buttons);
   } catch (err) {
     typing?.remove();
+    if (err?.status === 404) {
+      await handleFallbackBotCommand(text);
+      return;
+    }
     appendBubble('bot', err?.message || 'MesglyBot could not reach the server right now.');
   }
+}
+
+async function handleFallbackBotCommand(text) {
+  const cmd = text.trim().toLowerCase();
+  const uid = getEffectiveUid();
+
+  if (cmd === '/start') {
+    const link = getSecretLink();
+    appendBubble(
+      'bot',
+      uid
+        ? `Welcome back${appState.session?.name ? `, ${appState.session.name}` : ''}! Your wallet has ${Number(appState.session?.coins ?? 0)} coins.`
+        : 'Welcome to MesglyBot! Connect your Telegram account in Settings or create a profile on Home.',
+      [
+        link
+          ? [{ text: '📋 Copy Secret Link', copy: link }]
+          : [{ text: '🔗 Connect Telegram OTP', command: '/connect' }],
+        [
+          { text: '📥 Secret Inbox', command: '/messages' },
+          { text: '🎡 Lucky Spin', command: '/spin' },
+        ],
+      ]
+    );
+    return;
+  }
+
+  if (cmd === '/connect') {
+    navigateTo('auth');
+    appendBubble('bot', 'Opened Settings & Telegram Link for 6-digit OTP verification.');
+    return;
+  }
+
+  if (cmd === '/coins') {
+    if (!uid) {
+      appendBubble('bot', 'Connect your account in Settings to check your coin wallet.');
+      return;
+    }
+    const fresh = await syncLiveProfileFromBrain();
+    const session = fresh || appState.session;
+    const vipText = session?.is_vip ? `VIP (${session.vip_tier || 'Active'})` : 'Standard';
+    appendBubble(
+      'bot',
+      `Wallet Balance: ${Number(session?.coins ?? 0)} Coins\nMembership: ${vipText}`
+    );
+    return;
+  }
+
+  if (cmd === '/messages') {
+    if (!uid) {
+      appendBubble('bot', 'Connect your account in Settings to view your Secret Inbox.');
+      return;
+    }
+    const msgs = await syncMessagesFromBrain();
+    appendBubble(
+      'bot',
+      `You have ${Array.isArray(msgs) ? msgs.length : 0} anonymous message(s) in your Secret Inbox.`
+    );
+    navigateTo('messages');
+    return;
+  }
+
+  if (cmd === '/spin') {
+    navigateTo('spin');
+    appendBubble('bot', 'Opened your Daily Lucky Spin reel!');
+    return;
+  }
+
+  appendBubble(
+    'bot',
+    'Try one of these commands: /link, /messages, /profile, /spin, /coins, or /help.',
+    [
+      [
+        { text: '📥 Messages', command: '/messages' },
+        { text: '🪙 Coins', command: '/coins' },
+      ],
+    ]
+  );
 }
 
 export function openCommandSheet() {

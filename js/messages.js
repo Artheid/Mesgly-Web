@@ -257,7 +257,7 @@ export function renderMessages() {
     card.appendChild(top);
 
     const promptStr = msg.prompt || msg.question;
-    if (promptStr) {
+    if (promptStr && String(promptStr).trim() !== msgText) {
       const promptEl = document.createElement('p');
       promptEl.className = 'message-prompt-label';
       promptEl.textContent = String(promptStr);

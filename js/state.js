@@ -126,7 +126,9 @@ function normalizeSession(raw = {}) {
 export function saveSession(nextData = {}) {
   const normalized = normalizeSession(nextData);
   appState.session = normalized;
-  appState.needsOnboarding = !normalized.user_id || isDefaultPlaceholderName(normalized.name);
+  appState.needsOnboarding =
+    !normalized.user_id ||
+    (!normalized.is_connected && isDefaultPlaceholderName(normalized.name));
 
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
@@ -179,7 +181,8 @@ export async function loadPersistedSession() {
       if (parsed && typeof parsed === 'object') {
         const norm = normalizeSession(parsed);
         appState.session = norm;
-        appState.needsOnboarding = !norm.user_id || isDefaultPlaceholderName(norm.name);
+        appState.needsOnboarding =
+          !norm.user_id || (!norm.is_connected && isDefaultPlaceholderName(norm.name));
         return norm;
       }
     }
@@ -191,7 +194,8 @@ export async function loadPersistedSession() {
   if (fromIdb && typeof fromIdb === 'object') {
     const norm = normalizeSession(fromIdb);
     appState.session = norm;
-    appState.needsOnboarding = !norm.user_id || isDefaultPlaceholderName(norm.name);
+    appState.needsOnboarding =
+      !norm.user_id || (!norm.is_connected && isDefaultPlaceholderName(norm.name));
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(norm));
     } catch {
@@ -219,8 +223,13 @@ export async function resolveTelegramMiniAppSession() {
       const data = await syncTelegramMiniAppSession(ctx.initData);
       const userObj = data?.user || data;
       if (userObj && (userObj.user_id || userObj.telegram_id)) {
+        const resolvedName =
+          String(
+            userObj.name || userObj.first_name || ctx.user?.first_name || ''
+          ).trim() || 'Telegram User';
         const saved = saveSession({
           ...userObj,
+          name: resolvedName,
           auth_token: data?.auth_token || userObj.auth_token || '',
           is_admin: userObj.is_admin === true || data?.is_admin === true,
           is_connected: true,
@@ -245,12 +254,16 @@ export async function ensureWebSessionRegistered() {
     return tmaSession;
   }
 
-  // 2. Load stored web session (do NOT auto-register phantom guest accounts)
+  // 2. Load stored web session & sync live profile name from backend if UID exists
   const stored = await loadPersistedSession();
-  if (stored && stored.user_id && !isDefaultPlaceholderName(stored.name)) {
-    appState.needsOnboarding = false;
-    notifyStateChange();
-    return stored;
+  if (stored && stored.user_id) {
+    const synced = await syncLiveProfileFromBrain();
+    const active = synced || stored;
+    if (active.user_id && (active.is_connected || !isDefaultPlaceholderName(active.name))) {
+      appState.needsOnboarding = false;
+      notifyStateChange();
+      return active;
+    }
   }
 
   appState.needsOnboarding = true;

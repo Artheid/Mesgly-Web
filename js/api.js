@@ -10,8 +10,10 @@ function shouldPreferDevProxy() {
 function buildUrls(path) {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const direct = `${API_BASE}${cleanPath}`;
-  const proxied = `/_brain${cleanPath}`;
-  return shouldPreferDevProxy() ? [proxied, direct] : [direct, proxied];
+  if (shouldPreferDevProxy()) {
+    return [`/_brain${cleanPath}`, direct];
+  }
+  return [direct];
 }
 
 function getAuthHeaders(extraHeaders = {}) {
@@ -57,13 +59,17 @@ export async function apiRequest(path, options = {}) {
       }
 
       if (!res.ok) {
-        const err = new Error(
-          data?.error || data?.message || `HTTP ${res.status} (${res.statusText || 'Error'})`
-        );
+        const msg =
+          data?.error ||
+          data?.message ||
+          `HTTP ${res.status} (${res.statusText || 'Error'})`;
+        const err = new Error(msg);
         err.status = res.status;
         err.data = data;
-        // On proxy HTML 404/502 fallback, try next URL
-        if (i === 0 && urls.length > 1 && res.status >= 500) {
+
+        // Only fall back from Vite dev proxy /_brain to direct API if the proxy itself failed (502/504 or non-JSON)
+        const hasUpstreamJson = Boolean(data && (data.error || data.message || data.success === false));
+        if (i === 0 && urls.length > 1 && (res.status === 502 || res.status === 504 || !hasUpstreamJson)) {
           lastError = err;
           continue;
         }
