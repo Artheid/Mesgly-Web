@@ -16,19 +16,40 @@ let activeReplyMessageId = null;
 let activeClueMessageId = null;
 
 function getMessageId(msg) {
-  return String(msg?.id || msg?.message_id || msg?._id || '').trim();
+  return String(msg?.msg_id || msg?.id || msg?.message_id || msg?._id || '').trim();
 }
 
 function getMessageText(msg) {
-  return String(msg?.text ?? msg?.message ?? msg?.body ?? msg?.content ?? '').trim();
+  return String(msg?.text ?? msg?.message_text ?? msg?.message ?? msg?.body ?? msg?.content ?? '').trim();
+}
+
+function getMessageReplyText(msg) {
+  return String(msg?.reply_text ?? msg?.reply ?? '').trim();
+}
+
+function getUnlockedHintSet(msg) {
+  const set = new Set();
+  if (Array.isArray(msg?.unlocked_hints)) {
+    msg.unlocked_hints.forEach((k) => {
+      const clean = String(k || '').trim().toLowerCase();
+      if (clean) set.add(clean);
+    });
+  }
+  if (msg?.unlocked && typeof msg.unlocked === 'object' && !Array.isArray(msg.unlocked)) {
+    Object.entries(msg.unlocked).forEach(([k, v]) => {
+      if (v === true) set.add(String(k).trim().toLowerCase());
+    });
+  }
+  return set;
 }
 
 function collectUnlockedClueLines(msg) {
   if (!msg || typeof msg !== 'object') return [];
   const lines = [];
   const pushUnique = (label, value) => {
-    const clean = String(value || '').trim();
-    if (!clean) return;
+    if (value === null || value === undefined) return;
+    const clean = String(value).trim();
+    if (!clean || clean === 'null' || clean === 'undefined') return;
     const text = label ? `${label}: ${clean}` : clean;
     if (!lines.includes(text)) lines.push(text);
   };
@@ -36,7 +57,7 @@ function collectUnlockedClueLines(msg) {
   if (typeof msg.hint === 'string') pushUnique('', msg.hint);
   if (typeof msg.clue_text === 'string') pushUnique('', msg.clue_text);
 
-  const nested = [msg.unlocked_hints, msg.hints, msg.clues, msg.clue, msg.metadata].filter(
+  const nested = [msg.hints, msg.clues, msg.clue, msg.metadata].filter(
     (v) => v && typeof v === 'object'
   );
 
@@ -55,9 +76,14 @@ function collectUnlockedClueLines(msg) {
     pushUnique('Gender', src.gender || src.tag_gender);
     pushUnique('Device', src.device || src.os || src.platform);
     pushUnique('Relation', src.relation || src.tag_relation);
+    pushUnique('Connection', src.connection);
     pushUnique('City', src.city || src.ip_city || src.location);
     pushUnique('Country', src.country);
-    pushUnique('Nickname', src.nickname);
+    pushUnique('Nickname', src.sender_nickname || src.nickname);
+    pushUnique('First Letter', src.first_letter);
+    pushUnique('Length', src.char_count ? `${src.char_count} chars` : '');
+    pushUnique('Sender Name', src.sender_full_name);
+    pushUnique('Username', src.sender_username ? `@${String(src.sender_username).replace(/^@/, '')}` : '');
     pushUnique('Time', src.sent_at_local || src.timezone);
   });
 
@@ -65,12 +91,14 @@ function collectUnlockedClueLines(msg) {
 }
 
 function isMessageUnlocked(msg) {
-  return Boolean(
-    msg?.is_unlocked ||
-      msg?.unlocked ||
-      msg?.clues_unlocked ||
-      collectUnlockedClueLines(msg).length > 0
-  );
+  if (!msg || typeof msg !== 'object') return false;
+  if (msg.is_unlocked === true || msg.clues_unlocked === true || msg.unlocked === true) {
+    return true;
+  }
+  if (getUnlockedHintSet(msg).size > 0) {
+    return true;
+  }
+  return collectUnlockedClueLines(msg).length > 0;
 }
 
 function renderReplyStarterChips() {
@@ -93,14 +121,14 @@ function renderReplyStarterChips() {
   });
 }
 
-function renderClueModalState() {
+function renderClueModalState(preserveError = false) {
   const msg = (appState.messages || []).find((m) => getMessageId(m) === activeClueMessageId);
   const preview = document.getElementById('clue-msg-preview');
   const revealedBox = document.getElementById('clue-revealed-box');
   const revealedList = document.getElementById('clue-revealed-list');
   const errEl = document.getElementById('clue-modal-error');
 
-  if (errEl) {
+  if (errEl && !preserveError) {
     errEl.hidden = true;
     errEl.textContent = '';
   }
@@ -124,6 +152,18 @@ function renderClueModalState() {
       revealedBox.hidden = true;
     }
   }
+
+  const unlockedSet = getUnlockedHintSet(msg);
+  document.querySelectorAll('#clue-options-list .clue-option-btn').forEach((btn) => {
+    const level = String(btn.getAttribute('data-hint-level') || '').toLowerCase();
+    const cost = btn.getAttribute('data-hint-cost') || '10';
+    const costEl = btn.querySelector('.clue-option-cost');
+    const isAlready = unlockedSet.has(level) || unlockedSet.has('full');
+    btn.disabled = isAlready;
+    if (costEl) {
+      costEl.textContent = isAlready ? 'Unlocked ✓' : `${cost} Coins`;
+    }
+  });
 }
 
 export function openClueModal(msg) {
@@ -136,7 +176,7 @@ async function handleUnlockHintOption(btn) {
   const uid = getEffectiveUid();
   if (!uid || !activeClueMessageId) return;
 
-  const level = btn.getAttribute('data-hint-level') || 'gender_device';
+  const level = btn.getAttribute('data-hint-level') || 'gender';
   const cost = Number(btn.getAttribute('data-hint-cost') || 0);
   const errEl = document.getElementById('clue-modal-error');
   const optionBtns = Array.from(document.querySelectorAll('#clue-options-list .clue-option-btn'));
@@ -152,6 +192,8 @@ async function handleUnlockHintOption(btn) {
 
   try {
     const res = await unlockMessageClue(uid, activeClueMessageId, level);
+    const revealedVal = res?.revealed_value ?? res?.value ?? null;
+    const hintKey = String(res?.hint_type || level).trim().toLowerCase();
     const mergedHintData = {
       ...(res?.message && typeof res.message === 'object' ? res.message : {}),
       ...(res?.clue && typeof res.clue === 'object' ? res.clue : {}),
@@ -162,13 +204,38 @@ async function handleUnlockHintOption(btn) {
     if (typeof res?.hint === 'string') mergedHintData.hint = res.hint;
     if (typeof res?.clue === 'string') mergedHintData.clue_text = res.clue;
     if (typeof res?.text === 'string' && !mergedHintData.hint) mergedHintData.hint = res.text;
-    if (res?.unlocked_hints) mergedHintData.unlocked_hints = res.unlocked_hints;
+    if (Array.isArray(res?.unlocked_hints)) mergedHintData.unlocked_hints = res.unlocked_hints;
 
     appState.messages = appState.messages.map((m) => {
       if (getMessageId(m) !== activeClueMessageId) return m;
+      const nextHints = {
+        ...(m.hints && typeof m.hints === 'object' ? m.hints : {}),
+        ...(mergedHintData.hints && typeof mergedHintData.hints === 'object' ? mergedHintData.hints : {}),
+      };
+      if (revealedVal !== null && revealedVal !== undefined) {
+        if (typeof revealedVal === 'object' && !Array.isArray(revealedVal)) {
+          Object.assign(nextHints, revealedVal);
+        } else if (hintKey && hintKey !== 'full') {
+          nextHints[hintKey] = revealedVal;
+        } else if (typeof revealedVal === 'string') {
+          mergedHintData.clue_text = revealedVal;
+        }
+      }
+      const nextUnlockedMap = {
+        ...(m.unlocked && typeof m.unlocked === 'object' && !Array.isArray(m.unlocked) ? m.unlocked : {}),
+        [hintKey]: true,
+      };
+      const prevHintList = Array.isArray(m.unlocked_hints) ? m.unlocked_hints : [];
+      const nextHintList = Array.isArray(mergedHintData.unlocked_hints)
+        ? mergedHintData.unlocked_hints
+        : Array.from(new Set([...prevHintList, hintKey]));
+
       return {
         ...m,
         ...mergedHintData,
+        hints: nextHints,
+        unlocked: nextUnlockedMap,
+        unlocked_hints: nextHintList,
         is_unlocked: true,
       };
     });
@@ -193,9 +260,7 @@ async function handleUnlockHintOption(btn) {
     }
     showToast(err?.message || 'Could not unlock clue.', true);
   } finally {
-    optionBtns.forEach((el) => {
-      el.disabled = false;
-    });
+    renderClueModalState(true);
   }
 }
 
@@ -244,6 +309,7 @@ export function renderMessages() {
     const unlocked = isMessageUnlocked(msg);
     const msgId = getMessageId(msg);
     const msgText = getMessageText(msg);
+    const replyStr = getMessageReplyText(msg);
     const clueLines = collectUnlockedClueLines(msg);
     const card = document.createElement('article');
     card.className = 'console-card message-card';
@@ -274,14 +340,14 @@ export function renderMessages() {
       clueBox.className = 'clue-box';
       clueBox.textContent = clueLines.length
         ? clueLines.join(' • ')
-        : 'Sender provided no extra tags.';
+        : 'Clue unlocked (sender left this tag hidden).';
       card.appendChild(clueBox);
     }
 
-    if (msg.reply) {
+    if (replyStr) {
       const replyBox = document.createElement('div');
       replyBox.className = 'reply-preview';
-      replyBox.textContent = `Your Reply: ${msg.reply}`;
+      replyBox.textContent = `Your Reply: ${replyStr}`;
       card.appendChild(replyBox);
     }
 
@@ -319,7 +385,7 @@ export function openReplyModal(msg) {
   const errEl = document.getElementById('reply-modal-error');
 
   if (preview) preview.textContent = getMessageText(msg);
-  if (input) input.value = String(msg.reply || '');
+  if (input) input.value = getMessageReplyText(msg);
   if (errEl) {
     errEl.hidden = true;
     errEl.textContent = '';
@@ -352,7 +418,9 @@ async function handleReplySubmit(event) {
   try {
     const res = await sendMessageReply(uid, activeReplyMessageId, replyText);
     appState.messages = appState.messages.map((m) =>
-      getMessageId(m) === activeReplyMessageId ? { ...m, reply: replyText } : m
+      getMessageId(m) === activeReplyMessageId
+        ? { ...m, reply: replyText, reply_text: replyText }
+        : m
     );
 
     const nextCoins =

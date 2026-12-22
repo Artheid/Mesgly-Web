@@ -118,8 +118,16 @@
 
           <form id="conf-send-form" class="form-stack">
             <div class="prompt-card">
-              <div class="prompt-card-top">
-                <span class="prompt-kicker">Question</span>
+              <div class="prompt-header">
+                <p
+                  id="conf-prompt-text"
+                  class="prompt-question"
+                  role="button"
+                  tabindex="0"
+                  title="Tap to fill into message box"
+                >
+                  Tell me something honest you've never said out loud.
+                </p>
                 <button
                   type="button"
                   id="conf-dice-btn"
@@ -134,13 +142,9 @@
                     <circle cx="8.5" cy="15.5" r="1" fill="currentColor" />
                     <circle cx="15.5" cy="15.5" r="1" fill="currentColor" />
                   </svg>
-                  <span>Shuffle</span>
+                  <span class="btn-label">Shuffle</span>
                 </button>
               </div>
-              <p id="conf-prompt-text" class="prompt-question">
-                Tell me something honest you've never said out loud.
-              </p>
-              <div id="conf-prompt-chips" class="prompt-chips-scroll" aria-label="Switch question"></div>
             </div>
 
             <div class="composer-box">
@@ -149,7 +153,7 @@
                 class="composer-textarea"
                 rows="4"
                 maxlength="500"
-                placeholder="Write your honest reply anonymously..."
+                placeholder="Write your anonymous message here..."
                 required
               ></textarea>
               <div class="composer-meta">
@@ -199,7 +203,7 @@
                 <path d="m22 2-7 20-4-9-9-4Z" />
                 <path d="M22 2 11 13" />
               </svg>
-              <span>Send Anonymously</span>
+              <span class="btn-label">Send Anonymously</span>
             </button>
 
             <p class="trust-note">100% Anonymous • Delivered straight to their private inbox</p>
@@ -1439,31 +1443,55 @@
           <button
             type="button"
             class="clue-option-btn"
-            data-hint-level="gender_device"
+            data-hint-level="gender"
             data-hint-cost="10"
           >
             <div class="clue-option-meta">
-              <strong>Gender / Device</strong>
-              <span>Reveal sender gender tag &amp; device type</span>
+              <strong>Gender Clue</strong>
+              <span>Reveal sender gender tag</span>
             </div>
             <span class="clue-option-cost tabular-nums">10 Coins</span>
           </button>
           <button
             type="button"
             class="clue-option-btn"
-            data-hint-level="relation_city"
+            data-hint-level="device"
+            data-hint-cost="10"
+          >
+            <div class="clue-option-meta">
+              <strong>Device Clue</strong>
+              <span>Reveal sender device type</span>
+            </div>
+            <span class="clue-option-cost tabular-nums">10 Coins</span>
+          </button>
+          <button
+            type="button"
+            class="clue-option-btn"
+            data-hint-level="relation"
             data-hint-cost="20"
           >
             <div class="clue-option-meta">
-              <strong>Relation / City</strong>
-              <span>Reveal relationship clue &amp; approximate city</span>
+              <strong>Relation Clue</strong>
+              <span>Reveal how the sender knows you</span>
             </div>
             <span class="clue-option-cost tabular-nums">20 Coins</span>
           </button>
           <button
             type="button"
             class="clue-option-btn"
-            data-hint-level="full_metadata"
+            data-hint-level="city"
+            data-hint-cost="20"
+          >
+            <div class="clue-option-meta">
+              <strong>City Clue</strong>
+              <span>Reveal approximate city location</span>
+            </div>
+            <span class="clue-option-cost tabular-nums">20 Coins</span>
+          </button>
+          <button
+            type="button"
+            class="clue-option-btn"
+            data-hint-level="full"
             data-hint-cost="35"
           >
             <div class="clue-option-meta">
@@ -1496,7 +1524,7 @@
             id="reply-text-input"
             class="field-input"
             rows="3"
-            maxlength="600"
+            maxlength="1500"
             placeholder="Write your reply or tap a quick starter above..."
             required
           ></textarea>

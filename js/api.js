@@ -295,14 +295,16 @@ export async function fetchLiveMessages(uid) {
   }
 }
 
-export async function unlockMessageClue(uid, messageId, hintLevel = 'gender_device') {
+export async function unlockMessageClue(uid, messageId, hintLevel = 'gender') {
   const id = String(uid || getEffectiveUid() || '').trim();
+  const msgId = String(messageId || '').trim();
   return apiRequest('/api/web/unlock-hint', {
     method: 'POST',
     body: {
       u: id,
       user_id: id,
-      message_id: messageId,
+      msg_id: msgId,
+      message_id: msgId,
       hint_type: hintLevel,
       tier: hintLevel,
       level: hintLevel,
@@ -312,13 +314,16 @@ export async function unlockMessageClue(uid, messageId, hintLevel = 'gender_devi
 
 export async function sendMessageReply(uid, messageId, replyText) {
   const id = String(uid || getEffectiveUid() || '').trim();
+  const msgId = String(messageId || '').trim();
   const cleanReply = String(replyText || '').trim();
   return apiRequest('/api/web/reply', {
     method: 'POST',
     body: {
       u: id,
       user_id: id,
-      message_id: messageId,
+      msg_id: msgId,
+      message_id: msgId,
+      reply_text: cleanReply,
       reply: cleanReply,
       text: cleanReply,
     },
@@ -516,14 +521,27 @@ export async function fetchAdminOverview() {
 }
 
 export async function resolveAdminOrder(orderId, action) {
-  return apiRequest('/api/admin/order', {
-    method: 'POST',
-    body: {
-      admin_id: getEffectiveUid(),
-      order_id: orderId,
-      action,
-    },
-  });
+  const cleanAction = action === 'reject' ? 'reject' : 'approve';
+  const payload = {
+    admin_id: getEffectiveUid(),
+    order_id: orderId,
+    id: orderId,
+    action: cleanAction,
+  };
+  try {
+    return await apiRequest(`/api/admin/order/${cleanAction}`, {
+      method: 'POST',
+      body: payload,
+    });
+  } catch (err) {
+    if (err.status === 404) {
+      return apiRequest('/api/admin/order', {
+        method: 'POST',
+        body: payload,
+      });
+    }
+    throw err;
+  }
 }
 
 export async function adjustAdminUserCoins(targetUid, amount, mode = 'add') {
@@ -576,14 +594,25 @@ export async function updateAdminSettings(settingsPayload) {
 }
 
 export async function saveAdminStoreNumbers({ bkash, nagad }) {
-  return apiRequest('/api/admin/store-numbers', {
-    method: 'POST',
-    body: {
-      admin_id: getEffectiveUid(),
-      bkash: String(bkash || '').trim(),
-      nagad: String(nagad || '').trim(),
-    },
-  });
+  const payload = {
+    admin_id: getEffectiveUid(),
+    bkash: String(bkash || '').trim(),
+    nagad: String(nagad || '').trim(),
+  };
+  try {
+    return await apiRequest('/api/admin/store-config', {
+      method: 'POST',
+      body: payload,
+    });
+  } catch (err) {
+    if (err.status === 404) {
+      return apiRequest('/api/admin/store-numbers', {
+        method: 'POST',
+        body: payload,
+      });
+    }
+    throw err;
+  }
 }
 
 export async function saveAdminPackage(pkg) {

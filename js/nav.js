@@ -247,36 +247,25 @@ function selectConfessionPrompt(promptStr) {
   if (!clean) return;
   const promptEl = document.getElementById('conf-prompt-text');
   if (promptEl) promptEl.textContent = clean;
+}
 
-  document.querySelectorAll('#conf-prompt-chips .prompt-tap-chip').forEach((chip) => {
-    chip.classList.toggle('is-selected', chip.textContent?.trim() === clean);
-  });
+function applyPromptToConfessionTextarea(promptStr) {
+  const clean = String(promptStr || '').trim();
+  const textarea = document.getElementById('conf-message');
+  if (!textarea || !clean) return;
+  textarea.value = clean;
+  textarea.focus();
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function renderConfessionPrompts(prompts) {
   activeConfessionPrompts =
     Array.isArray(prompts) && prompts.length > 0 ? prompts : [...CONFESSION_STARTER_PROMPTS];
 
-  const promptEl = document.getElementById('conf-prompt-text');
-  const chipsWrap = document.getElementById('conf-prompt-chips');
   const initialPrompt = activeConfessionPrompts[0] || '';
-  if (promptEl && initialPrompt) {
-    promptEl.textContent = initialPrompt;
+  if (initialPrompt) {
+    selectConfessionPrompt(initialPrompt);
   }
-
-  if (!chipsWrap) return;
-  chipsWrap.innerHTML = '';
-  activeConfessionPrompts.forEach((promptText, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `prompt-tap-chip${idx === 0 ? ' is-selected' : ''}`;
-    btn.textContent = promptText;
-    btn.addEventListener('click', () => {
-      selectConfessionPrompt(promptText);
-      document.getElementById('conf-message')?.focus();
-    });
-    chipsWrap.appendChild(btn);
-  });
 }
 
 function renderConfessionTagGroup(containerId, items, attrName, onSelect, includeHiddenDefault = false) {
@@ -398,6 +387,17 @@ async function initConfessionMode(targetParam) {
 
   renderConfessionPrompts(CONFESSION_STARTER_PROMPTS);
 
+  promptEl?.addEventListener('click', () => {
+    applyPromptToConfessionTextarea(promptEl.textContent || '');
+  });
+
+  promptEl?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      applyPromptToConfessionTextarea(promptEl.textContent || '');
+    }
+  });
+
   document.getElementById('conf-dice-btn')?.addEventListener('click', () => {
     const current = promptEl?.textContent?.trim() || '';
     const pool = activeConfessionPrompts.filter((p) => p !== current);
@@ -464,22 +464,27 @@ async function initConfessionMode(targetParam) {
     if (!messageText) return;
 
     isSendingConfession = true;
+    const submitLabel = submitBtn?.querySelector('.btn-label');
     if (errEl) {
       errEl.hidden = true;
       errEl.textContent = '';
     }
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Sending...';
+      if (submitLabel) submitLabel.textContent = 'Sending...';
+      else submitBtn.textContent = 'Sending...';
     }
 
     try {
+      const activePrompt = promptEl?.textContent?.trim() || '';
       const confessionPayload = {
         target_id: resolvedTargetUid || targetParam,
         message: messageText,
-        prompt: promptEl?.textContent?.trim() || '',
         tag_relation: String(selectedRelation || 'friend').toLowerCase(),
       };
+      if (activePrompt && activePrompt !== messageText) {
+        confessionPayload.prompt = activePrompt;
+      }
       if (selectedGender && selectedGender !== 'Hidden') {
         confessionPayload.tag_gender = String(selectedGender).toLowerCase();
       }
@@ -502,7 +507,8 @@ async function initConfessionMode(targetParam) {
       isSendingConfession = false;
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Send Anonymously';
+        if (submitLabel) submitLabel.textContent = 'Send Anonymously';
+        else submitBtn.textContent = 'Send Anonymously';
       }
     }
   });

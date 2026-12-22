@@ -286,14 +286,17 @@ async function handleOrderSubmit(event) {
   }
 
   try {
+    const priceVal = Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0);
     await submitStoreOrder({
       u: uid,
       user_id: uid,
       auth_token: appState.session?.auth_token || '',
       package_id: pack.id,
       package_name: pack.label || pack.name || pack.id,
-      price_bdt: Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0),
+      price_bdt: priceVal,
+      amount: priceVal,
       method: activePayMethod,
+      payment_method: activePayMethod.toLowerCase(),
       trx_id: trxId,
     });
 
@@ -303,7 +306,10 @@ async function handleOrderSubmit(event) {
     await loadShopData();
   } catch (err) {
     if (errEl) {
-      errEl.textContent = err?.message || 'Could not submit payment.';
+      errEl.textContent =
+        err?.status >= 500
+          ? 'Payment server error (HTTP 500 on /api/web/order). Backend API fix required.'
+          : err?.message || 'Could not submit payment.';
       errEl.hidden = false;
     }
   } finally {
