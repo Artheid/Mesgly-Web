@@ -7,6 +7,7 @@ import {
   initErrorCopySystem,
   isAdminSession,
   getEffectiveUid,
+  WEB_UID_KEY,
   getInitial,
   openModal,
   closeModal,
@@ -19,6 +20,8 @@ import {
 } from './api.js';
 import {
   ensureWebSessionRegistered,
+  loadPersistedSession,
+  resolveTelegramMiniAppSession,
   syncLiveProfileFromBrain,
 } from './state.js';
 import { initHome, renderHome, maybePromptQuickProfile } from './home.js';
@@ -477,11 +480,25 @@ async function initConfessionMode(targetParam) {
 
     try {
       const activePrompt = promptEl?.textContent?.trim() || '';
+      let storedWebUid = '';
+      try {
+        storedWebUid = String(localStorage.getItem(WEB_UID_KEY) || '').trim();
+      } catch {
+        storedWebUid = '';
+      }
+      const senderUid =
+        getEffectiveUid() ||
+        storedWebUid ||
+        String(window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '').trim();
       const confessionPayload = {
         target_id: resolvedTargetUid || targetParam,
         message: messageText,
         tag_relation: String(selectedRelation || 'friend').toLowerCase(),
       };
+      if (senderUid) {
+        confessionPayload.sender_id = senderUid;
+        confessionPayload.sender_uid = senderUid;
+      }
       if (activePrompt && activePrompt !== messageText) {
         confessionPayload.prompt = activePrompt;
       }
@@ -513,7 +530,15 @@ async function initConfessionMode(targetParam) {
     }
   });
 
-  await loadRecipientForm(targetParam);
+  await Promise.allSettled([
+    (async () => {
+      await resolveTelegramMiniAppSession();
+      if (!getEffectiveUid()) {
+        await loadPersistedSession();
+      }
+    })(),
+    loadRecipientForm(targetParam),
+  ]);
 }
 
 export async function syncFullWorkspace() {

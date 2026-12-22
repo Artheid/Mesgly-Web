@@ -121,6 +121,30 @@ function renderReplyStarterChips() {
   });
 }
 
+function isClueOptionUnlocked(level, unlockedSet) {
+  if (unlockedSet.has('full') || unlockedSet.has(level)) return true;
+  if (level === 'gender_device') {
+    return unlockedSet.has('gender') && unlockedSet.has('device');
+  }
+  if (level === 'relation_city') {
+    return unlockedSet.has('relation') && unlockedSet.has('city');
+  }
+  return false;
+}
+
+function resolveApiHintType(level, unlockedSet) {
+  if (level === 'gender_device') {
+    return unlockedSet.has('gender') ? 'device' : 'gender';
+  }
+  if (level === 'relation_city') {
+    return unlockedSet.has('relation') ? 'city' : 'relation';
+  }
+  if (level === 'full_metadata') {
+    return 'full';
+  }
+  return level || 'gender';
+}
+
 function renderClueModalState(preserveError = false) {
   const msg = (appState.messages || []).find((m) => getMessageId(m) === activeClueMessageId);
   const preview = document.getElementById('clue-msg-preview');
@@ -158,7 +182,7 @@ function renderClueModalState(preserveError = false) {
     const level = String(btn.getAttribute('data-hint-level') || '').toLowerCase();
     const cost = btn.getAttribute('data-hint-cost') || '10';
     const costEl = btn.querySelector('.clue-option-cost');
-    const isAlready = unlockedSet.has(level) || unlockedSet.has('full');
+    const isAlready = isClueOptionUnlocked(level, unlockedSet);
     btn.disabled = isAlready;
     if (costEl) {
       costEl.textContent = isAlready ? 'Unlocked ✓' : `${cost} Coins`;
@@ -176,7 +200,12 @@ async function handleUnlockHintOption(btn) {
   const uid = getEffectiveUid();
   if (!uid || !activeClueMessageId) return;
 
-  const level = btn.getAttribute('data-hint-level') || 'gender';
+  const currentMsg = (appState.messages || []).find(
+    (m) => getMessageId(m) === activeClueMessageId
+  );
+  const unlockedSet = getUnlockedHintSet(currentMsg);
+  const level = String(btn.getAttribute('data-hint-level') || 'gender_device').toLowerCase();
+  const apiHintType = resolveApiHintType(level, unlockedSet);
   const cost = Number(btn.getAttribute('data-hint-cost') || 0);
   const errEl = document.getElementById('clue-modal-error');
   const optionBtns = Array.from(document.querySelectorAll('#clue-options-list .clue-option-btn'));
@@ -191,9 +220,9 @@ async function handleUnlockHintOption(btn) {
   });
 
   try {
-    const res = await unlockMessageClue(uid, activeClueMessageId, level);
+    const res = await unlockMessageClue(uid, activeClueMessageId, apiHintType);
     const revealedVal = res?.revealed_value ?? res?.value ?? null;
-    const hintKey = String(res?.hint_type || level).trim().toLowerCase();
+    const hintKey = String(res?.hint_type || apiHintType).trim().toLowerCase();
     const mergedHintData = {
       ...(res?.message && typeof res.message === 'object' ? res.message : {}),
       ...(res?.clue && typeof res.clue === 'object' ? res.clue : {}),
