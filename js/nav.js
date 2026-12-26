@@ -32,6 +32,12 @@ import { initAuth, renderAuthView } from './auth.js';
 import { initAdmin, loadAdminCenter } from './admin.js';
 import { initAdsgram, loadAdConfig } from './adsgram.js';
 import { initFirestoreClient } from './firebase.js';
+import {
+  initNotifications,
+  syncNotificationsFromBrain,
+  renderNotificationsList,
+  renderNotificationDetail,
+} from './notifications.js';
 
 const MODULE_META = {
   home: { title: 'Dashboard', subtitle: 'Manage your secret confession link, inbox, and rewards.' },
@@ -42,7 +48,15 @@ const MODULE_META = {
   leaderboard: { title: 'Leaderboard', subtitle: 'Top community creators and coin balances.' },
   auth: { title: 'Settings & Telegram Link', subtitle: 'Session profile, 6-digit OTP verification, and legal.' },
   admin: { title: 'Master Admin Panel', subtitle: 'Orders, user controls, packages, and AdsGram config.' },
+  notifications: { title: 'Notifications', subtitle: 'Announcements, coin & VIP updates, and account alerts.' },
+  'notification-detail': { title: 'Notification', subtitle: '' },
 };
+
+function getModuleElement(name) {
+  if (name === 'notifications') return document.getElementById('view-notifications');
+  if (name === 'notification-detail') return document.getElementById('view-notification-detail');
+  return document.getElementById(`module-${name}`);
+}
 
 let realtimeSyncTimer = null;
 let selectedRelation = 'Friend';
@@ -76,13 +90,16 @@ export function switchModule(moduleName) {
   if (target === 'admin' && !isAdminSession()) {
     target = 'home';
   }
+  if (target === 'notification-detail' && !appState.selectedNotificationId) {
+    target = 'notifications';
+  }
 
   appState.currentModule = target;
   setDrawerOpen(false);
   closeCommandSheet();
 
   Object.keys(MODULE_META).forEach((name) => {
-    const el = document.getElementById(`module-${name}`);
+    const el = getModuleElement(name);
     if (el) el.hidden = name !== target;
   });
 
@@ -90,10 +107,16 @@ export function switchModule(moduleName) {
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.getAttribute('data-nav') === activeNavKey);
   });
+  document
+    .getElementById('header-notifications-btn')
+    ?.classList.toggle('is-active', target === 'notifications' || target === 'notification-detail');
   syncDrawerAccordionForTarget(activeNavKey);
 
   const shell = document.getElementById('dashboard-app');
-  if (shell) shell.classList.toggle('is-chat-mode', target === 'chat');
+  if (shell) {
+    shell.classList.toggle('is-chat-mode', target === 'chat');
+    shell.classList.toggle('is-notif-detail-mode', target === 'notification-detail');
+  }
 
   const meta = MODULE_META[target];
   const viewTitle = document.getElementById('view-title');
@@ -128,6 +151,13 @@ export function switchModule(moduleName) {
   if (target === 'leaderboard') void loadLeaderboardsData();
   if (target === 'auth') renderAuthView();
   if (target === 'admin') void loadAdminCenter();
+  if (target === 'notifications') {
+    renderNotificationsList();
+    void syncNotificationsFromBrain();
+  }
+  if (target === 'notification-detail') {
+    renderNotificationDetail();
+  }
 }
 
 export function renderShellState() {
@@ -606,6 +636,7 @@ export async function syncFullWorkspace() {
 
   await Promise.allSettled([
     syncMessagesFromBrain(),
+    syncNotificationsFromBrain({ silent: true }),
     loadShopData(),
     loadAdConfig(),
     loadLeaderboardsData(),
@@ -627,6 +658,7 @@ function startRealtimeWorkspaceSync() {
         renderShellState();
         renderHome();
       });
+      void syncNotificationsFromBrain({ silent: appState.currentModule !== 'notifications' });
       if (appState.currentModule === 'messages') {
         void syncMessagesFromBrain();
       }
@@ -751,6 +783,7 @@ async function initDashboardMode() {
   initAdsgram();
   initAuth({ onAuthenticatedSync: syncFullWorkspace });
   initAdmin();
+  initNotifications();
 
   await ensureWebSessionRegistered();
   renderShellState();

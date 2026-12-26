@@ -71,6 +71,9 @@ export const appState = {
     cooldown_remaining_minutes: 0,
     next_ad_at: 0,
   },
+  notifications: [],
+  unreadNotificationsCount: 0,
+  selectedNotificationId: null,
 };
 
 const stateListeners = new Set();

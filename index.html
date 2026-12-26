@@ -250,6 +250,19 @@
         <div class="topbar-right">
           <button
             type="button"
+            id="header-notifications-btn"
+            class="topbar-bell-btn"
+            aria-label="Notifications"
+            title="Notifications"
+          >
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span id="header-notifications-dot" class="topbar-bell-dot" hidden></span>
+          </button>
+          <button
+            type="button"
             id="header-coins-btn"
             class="topbar-coin-btn"
             title="Open Coins & VIP Store"
@@ -1448,6 +1461,25 @@
                 </form>
               </div>
             </div>
+          </section>
+
+          <!-- EMAIL-STYLE NOTIFICATIONS LIST VIEW -->
+          <section id="view-notifications" class="module-view" hidden>
+            <div id="notifications-list-container" class="console-card notif-inbox-card"></div>
+          </section>
+
+          <!-- FULL-PAGE NOTIFICATION DETAIL VIEW -->
+          <section id="view-notification-detail" class="module-view" hidden>
+            <div class="notif-detail-topbar">
+              <button type="button" id="notif-detail-back-btn" class="notif-back-btn">
+                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="19" y1="12" x2="5" y2="12" />
+                  <polyline points="12 19 5 12 12 5" />
+                </svg>
+                <span>Back</span>
+              </button>
+            </div>
+            <article id="notif-detail-card" class="console-card notif-detail-card"></article>
           </section>
         </main>
       </div>

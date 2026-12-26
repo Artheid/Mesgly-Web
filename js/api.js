@@ -743,3 +743,49 @@ export async function saveAdminAdsConfig(payload) {
     },
   });
 }
+
+export async function fetchNotifications(uid) {
+  const id = String(uid || getEffectiveUid() || '').trim();
+  if (!id) return { notifications: [], unread_count: 0 };
+  try {
+    return await apiRequest(`/api/web/notifications?u=${encodeURIComponent(id)}`, {
+      suppressErrorToast: true,
+    });
+  } catch (err) {
+    if (err.status === 404) {
+      return apiRequest(`/api/notifications?u=${encodeURIComponent(id)}`, {
+        suppressErrorToast: true,
+      });
+    }
+    throw err;
+  }
+}
+
+export async function markNotificationRead(uid, notificationId) {
+  const id = String(uid || getEffectiveUid() || '').trim();
+  const notifId = String(notificationId || '').trim();
+  if (!id || !notifId) return null;
+  const payload = {
+    u: id,
+    user_id: id,
+    notification_id: notifId,
+    id: notifId,
+  };
+  try {
+    return await apiRequest('/api/web/notifications/read', {
+      method: 'POST',
+      body: payload,
+      suppressErrorToast: true,
+    });
+  } catch (err) {
+    if (err.status === 404) {
+      return apiRequest('/api/notifications/read', {
+        method: 'POST',
+        body: payload,
+        suppressErrorToast: true,
+      });
+    }
+    throw err;
+  }
+}
+
