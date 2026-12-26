@@ -1,5 +1,4 @@
 import { API_BASE, appState, getEffectiveUid, isAdminSession } from './config.js';
-import { fetchStoreCatalogFromFirestore } from './firebase.js';
 
 function shouldPreferDevProxy() {
   if (typeof window === 'undefined') return false;
@@ -132,7 +131,7 @@ export async function fetchWebUserData(uid) {
 
 export async function updateWebProfile(uid, { name, age }) {
   const id = String(uid || getEffectiveUid() || '').trim();
-  const payload = { user_id: id };
+  const payload = { user_id: id, u: id };
   if (name !== undefined && String(name).trim()) {
     payload.name = String(name).trim();
   }
@@ -141,19 +140,31 @@ export async function updateWebProfile(uid, { name, age }) {
     if (!Number.isNaN(parsedAge) && parsedAge > 0) {
       payload.age = parsedAge;
     }
+  } else if (age === null) {
+    payload.age = null;
   }
 
   try {
-    return await apiRequest('/api/web/profile', {
+    return await apiRequest('/api/web/update-profile', {
       method: 'POST',
       body: payload,
     });
   } catch (err) {
     if (err.status === 404) {
-      return apiRequest('/api/user/profile', {
-        method: 'POST',
-        body: payload,
-      });
+      try {
+        return await apiRequest('/api/web/profile', {
+          method: 'POST',
+          body: payload,
+        });
+      } catch (innerErr) {
+        if (innerErr.status === 404) {
+          return apiRequest('/api/user/profile', {
+            method: 'POST',
+            body: payload,
+          });
+        }
+        throw innerErr;
+      }
     }
     throw err;
   }
@@ -360,48 +371,19 @@ function normalizeStorePackage(p = {}) {
 
 export async function fetchStoreData(uid) {
   const id = String(uid || getEffectiveUid() || '').trim();
-  try {
-    const queryStr = id ? `?u=${encodeURIComponent(id)}` : '';
-    const data = await apiRequest(`/api/web/packages${queryStr}`);
-    if (data && typeof data === 'object') {
-      const payObj = data.payment || data.payment_numbers || data.store_config || {};
-      const payment = {
-        bkash: String(payObj.bkash || data.bkash || '').trim(),
-        nagad: String(payObj.nagad || data.nagad || '').trim(),
-      };
-      return {
-        packages: Array.isArray(data.packages)
-          ? data.packages.map(normalizeStorePackage)
-          : [],
-        payment,
-        orders: Array.isArray(data.orders) ? data.orders : [],
-      };
-    }
-  } catch (err) {
-    if (err.status !== 404) {
-      // Try Firestore fallback if backend is unreachable
-      try {
-        const fsCatalog = await fetchStoreCatalogFromFirestore();
-        if (fsCatalog.packages.length > 0 || fsCatalog.payment?.bkash || fsCatalog.payment?.nagad) {
-          return {
-            packages: fsCatalog.packages.map(normalizeStorePackage),
-            payment: fsCatalog.payment || {},
-            orders: [],
-          };
-        }
-      } catch {
-        // ignore fallback error
-      }
-      throw err;
-    }
-  }
-
-  // Fallback to Firestore catalog if /api/web/packages returned 404 or empty
-  const fsCatalog = await fetchStoreCatalogFromFirestore();
+  const queryStr = id ? `?u=${encodeURIComponent(id)}` : '';
+  const data = await apiRequest(`/api/web/packages${queryStr}`);
+  const payObj = data?.payment || data?.payment_numbers || data?.store_config || {};
+  const payment = {
+    bkash: String(payObj.bkash || data?.bkash || '').trim(),
+    nagad: String(payObj.nagad || data?.nagad || '').trim(),
+  };
   return {
-    packages: (fsCatalog.packages || []).map(normalizeStorePackage),
-    payment: fsCatalog.payment || {},
-    orders: [],
+    packages: Array.isArray(data?.packages)
+      ? data.packages.map(normalizeStorePackage)
+      : [],
+    payment,
+    orders: Array.isArray(data?.orders) ? data.orders : [],
   };
 }
 
@@ -544,31 +526,72 @@ export async function resolveAdminOrder(orderId, action) {
   }
 }
 
-export async function adjustAdminUserCoins(targetUid, amount, mode = 'add') {
-  const numericAmount = Math.abs(Number(amount) || 0);
-  const delta = mode === 'deduct' ? -numericAmount : numericAmount;
-  return apiRequest('/api/admin/coins', {
+export async function performAdminUserAction(action, targetUid, extra = {}) {
+  const cleanAction = String(action || '').trim();
+  const payload = {
+    admin_id: getEffectiveUid(),
+    action: cleanAction,
+    target_uid: targetUid,
+    user_id: targetUid,
+    ...extra,
+  };
+  return apiRequest('/api/admin/user-action', {
     method: 'POST',
-    body: {
-      admin_id: getEffectiveUid(),
-      target_uid: targetUid,
-      user_id: targetUid,
-      amount: delta,
-      mode,
-    },
+    body: payload,
   });
 }
 
+export async function adjustAdminUserCoins(targetUid, amount, mode = 'add') {
+  const numericAmount = Math.abs(Number(amount) || 0);
+  const delta = mode === 'deduct' ? -numericAmount : numericAmount;
+  try {
+    return await performAdminUserAction(
+      mode === 'deduct' ? 'deduct_coins' : 'add_coins',
+      targetUid,
+      {
+        amount: delta,
+        coins_delta: delta,
+        abs_amount: numericAmount,
+        mode,
+      }
+    );
+  } catch (err) {
+    if (err.status === 404) {
+      return apiRequest('/api/admin/coins', {
+        method: 'POST',
+        body: {
+          admin_id: getEffectiveUid(),
+          target_uid: targetUid,
+          user_id: targetUid,
+          amount: delta,
+          mode,
+        },
+      });
+    }
+    throw err;
+  }
+}
+
 export async function toggleAdminUserBan(targetUid, banned) {
-  return apiRequest('/api/admin/ban', {
-    method: 'POST',
-    body: {
-      admin_id: getEffectiveUid(),
-      target_uid: targetUid,
-      user_id: targetUid,
-      banned: Boolean(banned),
-    },
-  });
+  const isBanned = Boolean(banned);
+  try {
+    return await performAdminUserAction(isBanned ? 'ban' : 'unban', targetUid, {
+      banned: isBanned,
+    });
+  } catch (err) {
+    if (err.status === 404) {
+      return apiRequest('/api/admin/ban', {
+        method: 'POST',
+        body: {
+          admin_id: getEffectiveUid(),
+          target_uid: targetUid,
+          user_id: targetUid,
+          banned: isBanned,
+        },
+      });
+    }
+    throw err;
+  }
 }
 
 export async function toggleAdminUserVip(targetUid, isVip) {
@@ -644,27 +667,48 @@ export async function cleanupUnnamedUsers() {
 
 export async function deleteAdminUser(targetUid) {
   try {
-    return await apiRequest('/api/admin/delete', {
-      method: 'POST',
-      body: {
-        admin_id: getEffectiveUid(),
-        target_uid: targetUid,
-        user_id: targetUid,
-      },
-    });
+    return await performAdminUserAction('delete', targetUid);
   } catch (err) {
     if (err.status === 404) {
-      return apiRequest('/api/admin/user/delete', {
-        method: 'POST',
-        body: {
-          admin_id: getEffectiveUid(),
-          target_uid: targetUid,
-          user_id: targetUid,
-        },
-      });
+      try {
+        return await apiRequest('/api/admin/delete', {
+          method: 'POST',
+          body: {
+            admin_id: getEffectiveUid(),
+            target_uid: targetUid,
+            user_id: targetUid,
+          },
+        });
+      } catch (innerErr) {
+        if (innerErr.status === 404) {
+          return apiRequest('/api/admin/user/delete', {
+            method: 'POST',
+            body: {
+              admin_id: getEffectiveUid(),
+              target_uid: targetUid,
+              user_id: targetUid,
+            },
+          });
+        }
+        throw innerErr;
+      }
     }
     throw err;
   }
+}
+
+export async function sendAdminBroadcast({ message, audience = 'all' }) {
+  const cleanMsg = String(message || '').trim();
+  return apiRequest('/api/admin/broadcast', {
+    method: 'POST',
+    body: {
+      admin_id: getEffectiveUid(),
+      message: cleanMsg,
+      text: cleanMsg,
+      audience,
+      target: audience,
+    },
+  });
 }
 
 export async function fetchAdConfig(uid) {
@@ -694,6 +738,8 @@ export async function saveAdminAdsConfig(payload) {
     body: {
       admin_id: getEffectiveUid(),
       ...payload,
+      post_ad_block_id: payload.post_ad_block_id ?? payload.tma_post_block_id ?? '',
+      tma_post_block_id: payload.tma_post_block_id ?? payload.post_ad_block_id ?? '',
     },
   });
 }

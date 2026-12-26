@@ -10,7 +10,6 @@ export const DAILY_SPIN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const BOT_URL = 'https://t.me/MesglyBot';
 export const MINI_APP_URL = 'https://t.me/MesglyBot/app';
-export const DEFAULT_ADSGRAM_BLOCK_ID = '66582';
 export const SUPPORT_URL = 'https://support.artheid.workers.dev/pages/app-home?app=mesgly';
 export const PRIVACY_URL =
   'https://support.artheid.workers.dev/pages/doc-view?app=mesgly&id=doc_mesgly_privacy';
@@ -19,29 +18,13 @@ export const TERMS_URL =
 export const STUDIO_EMAIL = 'artheidstudio@gmail.com';
 
 export const BOT_COMMANDS = [
-  { command: '/start', description: 'Open main menu & welcome card' },
-  { command: '/link', description: 'View and copy your secret confession link' },
-  { command: '/messages', description: 'Browse recent anonymous messages' },
-  { command: '/profile', description: 'Edit your display name and age' },
-  { command: '/spin', description: 'Run your 24h daily lucky coin spin' },
-  { command: '/coins', description: 'Check coin balance & VIP pass status' },
-  { command: '/help', description: 'Show quick commands and support tips' },
-];
-
-export const CONFESSION_STARTER_PROMPTS = [
-  "Tell me something honest you've never said out loud.",
-  'What was your very first impression of me?',
-  'If we had zero awkwardness, what would you ask me?',
-  'What is one habit or vibe of mine you secretly admire?',
-  'Drop an unpopular opinion or inside joke about us.',
-  'What song reminds you of me and why?',
-];
-
-export const REPLY_STARTER_CHIPS = [
-  'Whoa, thank you for telling me this!',
-  'Wait... give me one more hint about who you are!',
-  'This honestly made my day better.',
-  'Haha I think I know who sent this!',
+  { command: '/start', description: 'Welcome overview & live wallet balance' },
+  { command: '/link', description: 'Get your Web & Telegram links + QR code' },
+  { command: '/messages', description: 'View your active anonymous inbox' },
+  { command: '/coins', description: 'Check coin balance & VIP membership' },
+  { command: '/spin', description: 'Daily Lucky Spin (win coins every 24h)' },
+  { command: '/profile', description: 'View or update your Name & Age' },
+  { command: '/help', description: 'Show server command guide' },
 ];
 
 export const appState = {
@@ -63,8 +46,10 @@ export const appState = {
     messages: [],
     rich: [],
   },
+  adminTab: 'overview',
   adminSelectedUid: null,
   adminOverview: {
+    stats: null,
     settings: {
       maintenance_mode: false,
       global_ads_enabled: true,
@@ -75,13 +60,13 @@ export const appState = {
   },
   adsgram: {
     loaded: false,
-    is_active: true,
-    tma_reward_block_id: DEFAULT_ADSGRAM_BLOCK_ID,
+    is_active: false,
+    tma_reward_block_id: '',
     tma_post_block_id: '',
-    reward_coins: 15,
-    cooldown_minutes: 15,
+    reward_coins: 0,
+    cooldown_minutes: 0,
     language: 'en',
-    can_watch: true,
+    can_watch: false,
     remaining_ms: 0,
     cooldown_remaining_minutes: 0,
     next_ad_at: 0,

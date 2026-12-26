@@ -17,11 +17,14 @@ import {
   saveAdminPackage,
   cleanupUnnamedUsers,
   deleteAdminUser,
+  sendAdminBroadcast,
   saveAdminAdsConfig,
 } from './api.js';
 
 let activeCoinTargetUid = '';
 let activeCoinMode = 'add';
+
+const ADMIN_TABS = new Set(['overview', 'users', 'orders', 'broadcast', 'config']);
 
 function escapeHtml(str) {
   return String(str || '')
@@ -31,13 +34,70 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+export function switchAdminTab(tabName) {
+  const next = ADMIN_TABS.has(tabName) ? tabName : 'overview';
+  appState.adminTab = next;
+
+  document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-admin-tab') === next;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  document.querySelectorAll('[data-admin-panel]').forEach((panel) => {
+    panel.hidden = panel.getAttribute('data-admin-panel') !== next;
+  });
+}
+
+export function renderAdminOverviewMetrics() {
+  const users = Array.isArray(appState.adminOverview.users)
+    ? appState.adminOverview.users
+    : [];
+  const orders = Array.isArray(appState.adminOverview.orders)
+    ? appState.adminOverview.orders
+    : [];
+  const stats = appState.adminOverview.stats || {};
+
+  const totalUsers = Number(stats.total_users ?? users.length);
+  const totalCoins = Number(
+    stats.total_coins ?? users.reduce((sum, u) => sum + Number(u.coins || 0), 0)
+  );
+  const totalMessages = Number(
+    stats.total_messages ?? users.reduce((sum, u) => sum + Number(u.total_received || 0), 0)
+  );
+  const pendingOrders = orders.filter(
+    (o) => String(o.status || 'pending').toLowerCase() === 'pending'
+  ).length;
+
+  const kpiUsers = document.getElementById('admin-kpi-users');
+  const kpiCoins = document.getElementById('admin-kpi-coins');
+  const kpiMsgs = document.getElementById('admin-kpi-messages');
+  const kpiOrders = document.getElementById('admin-kpi-orders');
+  const tabOrdersBadge = document.getElementById('admin-tab-orders-count');
+
+  if (kpiUsers) kpiUsers.textContent = totalUsers.toLocaleString();
+  if (kpiCoins) kpiCoins.textContent = totalCoins.toLocaleString();
+  if (kpiMsgs) kpiMsgs.textContent = totalMessages.toLocaleString();
+  if (kpiOrders) kpiOrders.textContent = pendingOrders.toLocaleString();
+  if (tabOrdersBadge) {
+    tabOrdersBadge.textContent = String(pendingOrders);
+    tabOrdersBadge.hidden = pendingOrders === 0;
+  }
+}
+
 export function renderAdminOrders() {
   const listEl = document.getElementById('admin-orders-list');
   if (!listEl) return;
 
-  const orders = Array.isArray(appState.adminOverview.orders)
+  const rawOrders = Array.isArray(appState.adminOverview.orders)
     ? appState.adminOverview.orders
     : [];
+
+  const orders = [...rawOrders].sort((a, b) => {
+    const aPend = String(a.status || 'pending').toLowerCase() === 'pending' ? 0 : 1;
+    const bPend = String(b.status || 'pending').toLowerCase() === 'pending' ? 0 : 1;
+    return aPend - bPend;
+  });
 
   if (orders.length === 0) {
     listEl.innerHTML = `
@@ -65,21 +125,21 @@ export function renderAdminOrders() {
     row.innerHTML = `
       <div class="admin-order-meta">
         <strong>${escapeHtml(order.package_name || order.package_id || 'Pack')} — ৳${Number(
-      order.price_bdt || 0
+      order.price_bdt || order.amount || 0
     )}</strong>
         <span class="text-xs text-muted">
-          UID: ${escapeHtml(order.user_id)} • ${escapeHtml(order.method || '')} • TrxID:
+          UID: ${escapeHtml(order.user_id)} · ${escapeHtml(order.method || '')} · TrxID:
           <span class="mono-code allow-copy">${escapeHtml(order.trx_id || '')}</span>${
-            order.sender_phone ? ` • Sender: ${escapeHtml(order.sender_phone)}` : ''
-          } • ${formatDateTime(order.created_at)}
+            order.sender_phone ? ` · Sender: ${escapeHtml(order.sender_phone)}` : ''
+          } · ${formatDateTime(order.created_at)}
         </span>
       </div>
       <div class="admin-order-actions">
         ${
           status === 'pending'
             ? `
-          <button type="button" class="btn-primary btn-sm" data-order-act="approve">Approve</button>
-          <button type="button" class="btn-danger btn-sm" data-order-act="reject">Reject</button>
+          <button type="button" class="btn-primary btn-sm" data-order-act="approve">✅ Approve</button>
+          <button type="button" class="btn-danger btn-sm" data-order-act="reject">❌ Reject</button>
         `
             : `<span class="verified-pill">${escapeHtml(status.toUpperCase())}</span>`
         }
@@ -107,6 +167,7 @@ export function renderAdminOrders() {
 
 export function renderAdminUsers() {
   const grid = document.getElementById('admin-users-grid');
+  const countLabel = document.getElementById('admin-users-count-label');
   if (!grid) return;
 
   const searchVal = (document.getElementById('admin-user-search')?.value || '')
@@ -128,6 +189,10 @@ export function renderAdminUsers() {
     if (!searchVal) return true;
     return uid.includes(searchVal) || name.includes(searchVal) || uname.includes(searchVal);
   });
+
+  if (countLabel) {
+    countLabel.textContent = `${filtered.length} users`;
+  }
 
   if (filtered.length === 0) {
     grid.innerHTML = `
@@ -152,6 +217,7 @@ export function renderAdminUsers() {
     const isBanned = Boolean(user.banned);
     const displayName = user.name || 'Unnamed User';
     const initial = displayName.charAt(0).toUpperCase() || 'U';
+    const dbTag = user.source_db || user.platform || '';
 
     const card = document.createElement('div');
     card.className = `admin-user-card${isSelected ? ' is-selected' : ''}`;
@@ -166,8 +232,10 @@ export function renderAdminUsers() {
         </strong>
         <span class="admin-user-stats">
           ID: ${escapeHtml(uid)}${
-      user.username ? ` • @${escapeHtml(String(user.username).replace(/^@/, ''))}` : ''
-    } • 🪙 ${Number(user.coins || 0)} • 💌 ${Number(user.total_received || 0)}
+      user.username ? ` · @${escapeHtml(String(user.username).replace(/^@/, ''))}` : ''
+    }${dbTag ? ` · ${escapeHtml(String(dbTag).toUpperCase())}` : ''} · 🪙 ${Number(
+      user.coins || 0
+    )} · 💌 ${Number(user.total_received || 0)}
         </span>
       </div>
     `;
@@ -186,27 +254,27 @@ export function renderAdminUsers() {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'admin-action-btn is-danger';
-      delBtn.innerHTML = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Delete</span>`;
+      delBtn.innerHTML = `<span>🗑️ Delete</span>`;
       delBtn.addEventListener('click', () => handleDeleteUser(uid, delBtn));
 
       const banBtn = document.createElement('button');
       banBtn.type = 'button';
       banBtn.className = 'admin-action-btn is-danger';
-      banBtn.innerHTML = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg><span>Ban</span>`;
+      banBtn.innerHTML = `<span>🚫 Ban</span>`;
       banBtn.disabled = isBanned;
       banBtn.addEventListener('click', () => handleToggleBan(uid, true, banBtn));
 
       const unbanBtn = document.createElement('button');
       unbanBtn.type = 'button';
       unbanBtn.className = 'admin-action-btn is-success';
-      unbanBtn.innerHTML = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span>Unban</span>`;
+      unbanBtn.innerHTML = `<span>🟢 Unban</span>`;
       unbanBtn.disabled = !isBanned;
       unbanBtn.addEventListener('click', () => handleToggleBan(uid, false, unbanBtn));
 
       const coinsBtn = document.createElement('button');
       coinsBtn.type = 'button';
       coinsBtn.className = 'admin-action-btn is-coins';
-      coinsBtn.innerHTML = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg><span>Coins</span>`;
+      coinsBtn.innerHTML = `<span>🪙 Coins</span>`;
       coinsBtn.addEventListener('click', () => openAdminCoinModal(user));
 
       actionsGrid.append(delBtn, banBtn, unbanBtn, coinsBtn);
@@ -231,7 +299,7 @@ async function handleDeleteUser(uid, btnEl) {
     showToast(err?.message || 'Failed to delete user.', true);
     if (btnEl) {
       btnEl.disabled = false;
-      btnEl.innerHTML = `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Delete</span>`;
+      btnEl.innerHTML = `<span>🗑️ Delete</span>`;
     }
   }
 }
@@ -325,6 +393,7 @@ export async function loadAdminCenter() {
   try {
     const data = await fetchAdminOverview();
     appState.adminOverview = {
+      stats: data.stats || data.metrics || null,
       settings: data.settings || appState.adminOverview.settings,
       orders: Array.isArray(data.orders) ? data.orders : [],
       users: Array.isArray(data.users) ? data.users : [],
@@ -354,8 +423,8 @@ export async function loadAdminCenter() {
     if (rewardBlockEl && adsCfg?.tma_reward_block_id) {
       rewardBlockEl.value = adsCfg.tma_reward_block_id;
     }
-    if (postBlockEl && adsCfg?.tma_post_block_id !== undefined) {
-      postBlockEl.value = adsCfg.tma_post_block_id || '';
+    if (postBlockEl) {
+      postBlockEl.value = adsCfg?.post_ad_block_id ?? adsCfg?.tma_post_block_id ?? '';
     }
     if (rewardCoinsEl && adsCfg?.reward_coins !== undefined) {
       rewardCoinsEl.value = String(adsCfg.reward_coins);
@@ -368,11 +437,21 @@ export async function loadAdminCenter() {
     showToast(err?.message || 'Could not load admin overview.', true);
   }
 
+  renderAdminOverviewMetrics();
   renderAdminOrders();
   renderAdminUsers();
 }
 
 export function initAdmin() {
+  document.querySelectorAll('[data-admin-tab]').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      const next = tabBtn.getAttribute('data-admin-tab') || 'overview';
+      switchAdminTab(next);
+    });
+  });
+
+  switchAdminTab(appState.adminTab || 'overview');
+
   document.getElementById('admin-user-search')?.addEventListener('input', renderAdminUsers);
   document.getElementById('admin-filter-unnamed')?.addEventListener('change', renderAdminUsers);
 
@@ -410,6 +489,50 @@ export function initAdmin() {
       showToast(err?.message || 'Failed to update setting.', true);
     }
   });
+
+  document
+    .getElementById('admin-broadcast-form')
+    ?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const msgEl = document.getElementById('admin-broadcast-message');
+      const audienceEl = document.getElementById('admin-broadcast-audience');
+      const errEl = document.getElementById('admin-broadcast-error');
+      const btn = document.getElementById('admin-broadcast-btn');
+      const message = msgEl?.value.trim() || '';
+      const audience = audienceEl?.value || 'all';
+
+      if (!message) return;
+      if (errEl) {
+        errEl.hidden = true;
+        errEl.textContent = '';
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+      }
+
+      try {
+        const res = await sendAdminBroadcast({ message, audience });
+        const sentCount = res?.sent ?? res?.delivered ?? res?.count;
+        if (msgEl) msgEl.value = '';
+        showToast(
+          sentCount !== undefined
+            ? `Announcement sent to ${sentCount} users!`
+            : 'Announcement broadcast queued!'
+        );
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err?.message || 'Failed to send announcement.';
+          errEl.hidden = false;
+        }
+        showToast(err?.message || 'Broadcast failed.', true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Send Announcement';
+        }
+      }
+    });
 
   document
     .getElementById('admin-store-numbers-form')
@@ -464,12 +587,13 @@ export function initAdmin() {
     ?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const btn = document.getElementById('admin-save-adsgram-btn');
+      const postBlock = document.getElementById('admin-adsgram-post-block')?.value.trim() || '';
       const payload = {
         is_active: Boolean(document.getElementById('admin-adsgram-active')?.checked),
         tma_reward_block_id:
           document.getElementById('admin-adsgram-reward-block')?.value.trim() || '66582',
-        tma_post_block_id:
-          document.getElementById('admin-adsgram-post-block')?.value.trim() || '',
+        tma_post_block_id: postBlock,
+        post_ad_block_id: postBlock,
         reward_coins: Number(
           document.getElementById('admin-adsgram-reward-coins')?.value || 15
         ),
@@ -495,11 +619,9 @@ export function initAdmin() {
     .getElementById('admin-cleanup-unnamed-btn')
     ?.addEventListener('click', async () => {
       const btn = document.getElementById('admin-cleanup-unnamed-btn');
-      const labelEl = btn?.querySelector('.btn-label');
       if (btn) {
         btn.disabled = true;
-        if (labelEl) labelEl.textContent = 'Cleaning...';
-        else btn.textContent = 'Cleaning...';
+        btn.textContent = 'Cleaning...';
       }
       try {
         const res = await cleanupUnnamedUsers();
@@ -511,8 +633,7 @@ export function initAdmin() {
       } finally {
         if (btn) {
           btn.disabled = false;
-          if (labelEl) labelEl.textContent = 'Clean Fake Users';
-          else btn.textContent = 'Clean Fake Users';
+          btn.textContent = '🧹 Clean Fake Users';
         }
       }
     });

@@ -1,12 +1,12 @@
 import {
   appState,
-  CONFESSION_STARTER_PROMPTS,
   registerRouter,
   navigateTo,
   onStateChange,
   initErrorCopySystem,
   isAdminSession,
   getEffectiveUid,
+  isDefaultPlaceholderName,
   WEB_UID_KEY,
   getInitial,
   openModal,
@@ -26,7 +26,7 @@ import {
 } from './state.js';
 import { initHome, renderHome, maybePromptQuickProfile } from './home.js';
 import { initMessages, syncMessagesFromBrain } from './messages.js';
-import { initChat, closeCommandSheet, focusChatInput } from './chat.js';
+import { initChat, closeCommandSheet, onChatModuleOpened } from './chat.js';
 import { initShop, loadShopData } from './shop.js';
 import { initAuth, renderAuthView } from './auth.js';
 import { initAdmin, loadAdminCenter } from './admin.js';
@@ -121,7 +121,7 @@ export function switchModule(moduleName) {
     }
   }
   if (target === 'messages') void syncMessagesFromBrain();
-  if (target === 'chat') setTimeout(focusChatInput, 50);
+  if (target === 'chat') void onChatModuleOpened();
   if (target === 'shop') {
     void loadShopData();
   }
@@ -158,12 +158,40 @@ export function renderShellState() {
   if (adminGroup) adminGroup.hidden = !isAdminSession(session);
 }
 
+let isLoadingLeaderboards = false;
+let leaderboardErrorMsg = '';
+
 export function renderLeaderboardView() {
   const container = document.getElementById('leaderboard-list');
   if (!container) return;
 
   const tab = appState.leaderboardTab || 'messages';
-  const rows = appState.leaderboards[tab] || [];
+  const rows = (appState.leaderboards[tab] || []).slice(0, 10);
+
+  if (isLoadingLeaderboards && rows.length === 0) {
+    container.innerHTML = `
+      <div class="loading-stack" style="padding: 12px 4px">
+        <div class="skeleton-bar w-75 shimmer"></div>
+        <div class="skeleton-bar w-45 shimmer"></div>
+        <div class="skeleton-bar w-75 shimmer"></div>
+      </div>
+    `;
+    return;
+  }
+
+  if (leaderboardErrorMsg && rows.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <p class="state-title">Could not load leaderboard</p>
+        <p class="state-desc">${escapeHtml(leaderboardErrorMsg)}</p>
+        <button type="button" id="lb-retry-btn" class="btn-tonal btn-sm">Retry</button>
+      </div>
+    `;
+    container.querySelector('#lb-retry-btn')?.addEventListener('click', () => {
+      void loadLeaderboardsData();
+    });
+    return;
+  }
 
   if (rows.length === 0) {
     container.innerHTML = `
@@ -197,17 +225,20 @@ export function renderLeaderboardView() {
       <tbody>
         ${rows
           .map((item, idx) => {
+            const rankNum = Number(item.rank || idx + 1);
             const val =
               tab === 'rich'
                 ? Number(item.coins ?? 0)
                 : Number(item.total_received ?? item.messages_count ?? 0);
-            const display = item.name || item.username || `User ${item.user_id || idx + 1}`;
+            const display = item.name || item.username || `User ${item.user_id || rankNum}`;
             const handle = item.username ? `@${String(item.username).replace(/^@/, '')}` : '';
+            const vipMark = item.is_vip || item.vip_tier ? '<span class="lb-vip-mark" title="VIP">⭐</span>' : '';
+            const rankCls = rankNum <= 3 ? ` is-top-${rankNum}` : '';
             return `
               <tr>
-                <td class="tabular-nums">${idx + 1}</td>
+                <td class="tabular-nums"><span class="lb-rank-badge${rankCls}">${rankNum}</span></td>
                 <td class="lb-creator-cell">
-                  <strong>${escapeHtml(display)}</strong>
+                  <strong>${escapeHtml(display)}</strong>${vipMark}
                   ${handle ? `<span class="lb-handle"> (${escapeHtml(handle)})</span>` : ''}
                 </td>
                 <td class="num-col">${val.toLocaleString()}</td>
@@ -229,19 +260,24 @@ function escapeHtml(str) {
 }
 
 export async function loadLeaderboardsData() {
+  isLoadingLeaderboards = true;
+  leaderboardErrorMsg = '';
+  renderLeaderboardView();
   try {
     const data = await fetchLeaderboards();
     appState.leaderboards = {
-      messages: data.messages || [],
-      rich: data.rich || [],
+      messages: Array.isArray(data.messages) ? data.messages.slice(0, 10) : [],
+      rich: Array.isArray(data.rich) ? data.rich.slice(0, 10) : [],
     };
-  } catch {
-    // keep existing cached leaderboard
+  } catch (err) {
+    leaderboardErrorMsg = err?.message || 'Unable to sync community rankings.';
+  } finally {
+    isLoadingLeaderboards = false;
   }
   renderLeaderboardView();
 }
 
-let activeConfessionPrompts = [...CONFESSION_STARTER_PROMPTS];
+let activeConfessionPrompts = [];
 let confCharLimit = 500;
 let isSendingConfession = false;
 
@@ -262,10 +298,10 @@ function applyPromptToConfessionTextarea(promptStr) {
 }
 
 function renderConfessionPrompts(prompts) {
-  activeConfessionPrompts =
-    Array.isArray(prompts) && prompts.length > 0 ? prompts : [...CONFESSION_STARTER_PROMPTS];
-
+  activeConfessionPrompts = Array.isArray(prompts) ? prompts.filter(Boolean) : [];
+  const card = document.querySelector('#conf-send-form .prompt-card');
   const initialPrompt = activeConfessionPrompts[0] || '';
+  if (card) card.hidden = !initialPrompt;
   if (initialPrompt) {
     selectConfessionPrompt(initialPrompt);
   }
@@ -340,10 +376,15 @@ async function loadRecipientForm(targetParam) {
       }
     }
 
-    if (Array.isArray(res?.prompts) && res.prompts.length > 0) {
+    if (Array.isArray(res?.prompts)) {
       renderConfessionPrompts(res.prompts);
+    } else {
+      renderConfessionPrompts([]);
     }
+    const relWrap = document.getElementById('conf-relation-chips');
+    const relGroup = relWrap?.closest('.tag-group');
     if (Array.isArray(res?.tags?.relations) && res.tags.relations.length > 0) {
+      if (relGroup) relGroup.hidden = false;
       renderConfessionTagGroup(
         'conf-relation-chips',
         res.tags.relations,
@@ -352,8 +393,14 @@ async function loadRecipientForm(targetParam) {
           selectedRelation = val;
         }
       );
+    } else if (relGroup) {
+      relGroup.hidden = true;
     }
+
+    const genWrap = document.getElementById('conf-gender-chips');
+    const genGroup = genWrap?.closest('.tag-group');
     if (Array.isArray(res?.tags?.genders) && res.tags.genders.length > 0) {
+      if (genGroup) genGroup.hidden = false;
       renderConfessionTagGroup(
         'conf-gender-chips',
         res.tags.genders,
@@ -363,6 +410,8 @@ async function loadRecipientForm(targetParam) {
         },
         true
       );
+    } else if (genGroup) {
+      genGroup.hidden = true;
     }
 
     if (loadingEl) loadingEl.hidden = true;
@@ -388,8 +437,6 @@ async function initConfessionMode(targetParam) {
   const countEl = document.getElementById('conf-char-count');
   const progressEl = document.getElementById('conf-char-progress');
 
-  renderConfessionPrompts(CONFESSION_STARTER_PROMPTS);
-
   promptEl?.addEventListener('click', () => {
     applyPromptToConfessionTextarea(promptEl.textContent || '');
   });
@@ -402,12 +449,10 @@ async function initConfessionMode(targetParam) {
   });
 
   document.getElementById('conf-dice-btn')?.addEventListener('click', () => {
+    if (activeConfessionPrompts.length === 0) return;
     const current = promptEl?.textContent?.trim() || '';
     const pool = activeConfessionPrompts.filter((p) => p !== current);
-    const next =
-      pool[Math.floor(Math.random() * pool.length)] ||
-      activeConfessionPrompts[0] ||
-      CONFESSION_STARTER_PROMPTS[0];
+    const next = pool[Math.floor(Math.random() * pool.length)] || activeConfessionPrompts[0];
     selectConfessionPrompt(next);
   });
 
@@ -415,24 +460,6 @@ async function initConfessionMode(targetParam) {
     const len = msgInput.value.length;
     if (countEl) countEl.textContent = `${len} / ${confCharLimit}`;
     if (progressEl) progressEl.style.width = `${Math.min(100, (len / confCharLimit) * 100)}%`;
-  });
-
-  document.querySelectorAll('#conf-relation-chips .tag-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      selectedRelation = chip.getAttribute('data-relation') || 'Friend';
-      document.querySelectorAll('#conf-relation-chips .tag-chip').forEach((c) => {
-        c.classList.toggle('is-selected', c === chip);
-      });
-    });
-  });
-
-  document.querySelectorAll('#conf-gender-chips .tag-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      selectedGender = chip.getAttribute('data-gender') || 'Hidden';
-      document.querySelectorAll('#conf-gender-chips .tag-chip').forEach((c) => {
-        c.classList.toggle('is-selected', c === chip);
-      });
-    });
   });
 
   document.getElementById('conf-retry-btn')?.addEventListener('click', () => {
@@ -490,6 +517,18 @@ async function initConfessionMode(targetParam) {
         getEffectiveUid() ||
         storedWebUid ||
         String(window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '').trim();
+      const tmaUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+      const rawProfileName = String(
+        appState.session?.name ||
+          [tmaUser?.first_name, tmaUser?.last_name].filter(Boolean).join(' ') ||
+          ''
+      ).trim();
+      const rawProfileUsername = String(
+        appState.session?.username || tmaUser?.username || ''
+      )
+        .replace(/^@/, '')
+        .trim();
+
       const confessionPayload = {
         target_id: resolvedTargetUid || targetParam,
         message: messageText,
@@ -498,6 +537,15 @@ async function initConfessionMode(targetParam) {
       if (senderUid) {
         confessionPayload.sender_id = senderUid;
         confessionPayload.sender_uid = senderUid;
+      }
+      if (rawProfileName && !isDefaultPlaceholderName(rawProfileName)) {
+        confessionPayload.sender_name = rawProfileName;
+        confessionPayload.sender_full_name = rawProfileName;
+        confessionPayload.name = rawProfileName;
+      }
+      if (rawProfileUsername) {
+        confessionPayload.sender_username = rawProfileUsername;
+        confessionPayload.username = rawProfileUsername;
       }
       if (activePrompt && activePrompt !== messageText) {
         confessionPayload.prompt = activePrompt;
@@ -536,6 +584,9 @@ async function initConfessionMode(targetParam) {
       if (!getEffectiveUid()) {
         await loadPersistedSession();
       }
+      if (getEffectiveUid()) {
+        await syncLiveProfileFromBrain();
+      }
     })(),
     loadRecipientForm(targetParam),
   ]);
@@ -560,6 +611,9 @@ export async function syncFullWorkspace() {
     loadLeaderboardsData(),
   ]);
 
+  if (appState.currentModule === 'chat') {
+    void onChatModuleOpened();
+  }
   if (isAdminSession() && appState.currentModule === 'admin') {
     await loadAdminCenter();
   }

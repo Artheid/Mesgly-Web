@@ -1,6 +1,5 @@
 import {
   appState,
-  DEFAULT_ADSGRAM_BLOCK_ID,
   getEffectiveUid,
   toMillis,
 } from './config.js';
@@ -26,10 +25,10 @@ export async function loadAdConfig() {
       ...appState.adsgram,
       loaded: true,
       is_active: res?.is_active !== false,
-      tma_reward_block_id: String(res?.tma_reward_block_id || DEFAULT_ADSGRAM_BLOCK_ID),
-      tma_post_block_id: String(res?.tma_post_block_id || ''),
-      reward_coins: Number(res?.reward_coins ?? 15),
-      cooldown_minutes: Number(res?.cooldown_minutes ?? 15),
+      tma_reward_block_id: String(res?.tma_reward_block_id || ''),
+      tma_post_block_id: String(res?.tma_post_block_id || res?.post_ad_block_id || ''),
+      reward_coins: Number(res?.reward_coins ?? 0),
+      cooldown_minutes: Number(res?.cooldown_minutes ?? 0),
       language: String(res?.language || 'en'),
       can_watch: res?.can_watch !== false && remainingMs <= 0,
       remaining_ms: remainingMs,
@@ -37,7 +36,7 @@ export async function loadAdConfig() {
       next_ad_at: nextAdAt,
     };
   } catch {
-    // Keep default state silently
+    // Keep last state silently
   }
 }
 

@@ -11,6 +11,7 @@ import { fetchStoreData, submitStoreOrder } from './api.js';
 import { openQuickProfileModal } from './home.js';
 
 let activePayMethod = 'bKash';
+let shopErrorMsg = '';
 
 function getFilteredPackages() {
   const tab = appState.storeTab || 'coins';
@@ -31,6 +32,49 @@ function getActivePaymentNumber() {
   return String(appState.paymentNumbers?.[key] || '').trim();
 }
 
+function getPackDisplay(pack) {
+  const isVip = String(pack?.type || '').toLowerCase() === 'vip';
+  const days = Number(pack?.vip_days ?? pack?.days ?? 0);
+  const coins = Number(pack?.coins ?? 0);
+  const price = Number(pack?.price ?? pack?.amount ?? pack?.price_bdt ?? 0);
+  const rawLabel = String(pack?.label || pack?.name || '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
+  const rawDesc = String(pack?.desc || pack?.description || '').trim();
+
+  if (isVip) {
+    const tier = String(pack?.vip_tier || '').toLowerCase();
+    const eyebrow = tier === 'monthly' ? 'Monthly VIP' : 'VIP Pass';
+    const headline = days > 0 ? `${days}-Day VIP Pass` : rawLabel || 'VIP Pass';
+    const cleanedDesc = rawDesc
+      .replace(/^\d+\s*Days?\s*VIP\s*[•·|-]\s*/i, '')
+      .replace(/\s*[•·|-]\s*[\d,]+\s*BDT$/i, '')
+      .trim();
+    return {
+      isVip: true,
+      eyebrow,
+      headline,
+      benefit: cleanedDesc || 'Priority badge & free clues',
+      price,
+    };
+  }
+
+  const isMega = /mega/i.test(rawLabel) || coins >= 5000;
+  const eyebrow = isMega ? 'Mega Pack' : 'Coin Pack';
+  const headline = coins > 0 ? `${coins.toLocaleString()} Coins` : rawLabel || 'Coin Pack';
+  const strippedDesc = rawDesc
+    .replace(/^[\d,]+\s*Coins?\s*([•·|-]\s*[\d,]+\s*BDT)?$/i, '')
+    .replace(/^[\d,]+\s*Coins?\s*[•·|-]\s*/i, '')
+    .replace(/\s*[•·|-]\s*[\d,]+\s*BDT$/i, '')
+    .trim();
+
+  return {
+    isVip: false,
+    eyebrow,
+    headline,
+    benefit: strippedDesc || (isMega ? 'Maximum bonus value • Instant credit' : 'Instant wallet top-up'),
+    price,
+  };
+}
+
 export function renderPaymentModalContent() {
   const pack = getSelectedPackage();
   const nameEl = document.getElementById('pay-pack-name');
@@ -41,18 +85,10 @@ export function renderPaymentModalContent() {
   const copyBtn = document.getElementById('pay-copy-number-btn');
 
   if (pack) {
-    const isVip = String(pack.type || '').toLowerCase() === 'vip';
-    const days = Number(pack.vip_days ?? pack.days ?? 0);
-    const coins = Number(pack.coins ?? 0);
-    const price = Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0);
-    const title = pack.label || pack.name || 'Package';
-    const desc =
-      pack.desc || pack.description || (isVip ? 'VIP Badge & Perks' : 'Instant Coin Top-Up');
-    const rewardLabel = isVip ? `${days} Days VIP` : `${coins.toLocaleString()} Coins`;
-
-    if (nameEl) nameEl.textContent = title;
-    if (rewardEl) rewardEl.textContent = `${rewardLabel} • ${desc}`;
-    if (priceEl) priceEl.textContent = `৳${price}`;
+    const info = getPackDisplay(pack);
+    if (nameEl) nameEl.textContent = info.headline;
+    if (rewardEl) rewardEl.textContent = info.benefit;
+    if (priceEl) priceEl.textContent = `৳${info.price}`;
   }
 
   document.querySelectorAll('[data-pay-method]').forEach((tab) => {
@@ -102,6 +138,20 @@ export function renderShopPackages() {
   if (!grid) return;
 
   const list = getFilteredPackages();
+  if (shopErrorMsg && (appState.storePackages || []).length === 0) {
+    grid.innerHTML = `
+      <div class="console-card empty-state">
+        <p class="state-title">Could not load store</p>
+        <p class="state-desc">${escapeHtml(shopErrorMsg)}</p>
+        <button type="button" id="shop-retry-btn" class="btn-tonal btn-sm">Retry</button>
+      </div>
+    `;
+    grid.querySelector('#shop-retry-btn')?.addEventListener('click', () => {
+      void loadShopData();
+    });
+    return;
+  }
+
   if (list.length === 0) {
     grid.innerHTML = `
       <div class="console-card empty-state">
@@ -122,27 +172,20 @@ export function renderShopPackages() {
   grid.innerHTML = '';
   list.forEach((pack) => {
     const isSelected = String(pack.id) === String(appState.selectedPackageId);
-    const isVip = String(pack.type || '').toLowerCase() === 'vip';
-    const days = Number(pack.vip_days ?? pack.days ?? 0);
-    const coins = Number(pack.coins ?? 0);
-    const price = Number(pack.price ?? pack.amount ?? pack.price_bdt ?? 0);
-    const title = pack.label || pack.name || 'Package';
-    const desc =
-      pack.desc || pack.description || (isVip ? 'VIP Badge & Perks' : 'Instant Coin Top-Up');
-    const rewardLabel = isVip ? `${days} Days VIP` : `${coins.toLocaleString()} Coins`;
+    const info = getPackDisplay(pack);
 
     const card = document.createElement('div');
-    card.className = `pack-card${isSelected ? ' is-selected' : ''}`;
+    card.className = `pack-card${info.isVip ? ' is-vip' : ''}${isSelected ? ' is-selected' : ''}`;
 
     card.innerHTML = `
-      <div>
-        <h3 class="pack-title">${escapeHtml(title)}</h3>
-        <p class="pack-reward">${rewardLabel}</p>
-        <p class="pack-benefit">${escapeHtml(desc)}</p>
+      <div class="pack-body">
+        <span class="pack-eyebrow">${escapeHtml(info.eyebrow)}</span>
+        <h3 class="pack-reward tabular-nums">${escapeHtml(info.headline)}</h3>
+        <p class="pack-benefit">${escapeHtml(info.benefit)}</p>
       </div>
       <div class="pack-footer">
-        <span class="pack-price">৳${price}</span>
-        <button type="button" class="btn-primary btn-sm">Buy</button>
+        <span class="pack-price tabular-nums">৳${info.price}</span>
+        <button type="button" class="btn-primary btn-sm">Buy Now</button>
       </div>
     `;
 
@@ -157,6 +200,17 @@ export function renderShopPackages() {
 
     grid.appendChild(card);
   });
+}
+
+function getOrderStatusMeta(rawStatus) {
+  const s = String(rawStatus || 'pending').trim().toLowerCase();
+  if (s === 'approved' || s === 'completed' || s === 'success' || s === 'paid') {
+    return { label: 'Approved', cls: 'is-approved' };
+  }
+  if (s === 'rejected' || s === 'cancelled' || s === 'canceled' || s === 'failed') {
+    return { label: 'Rejected', cls: 'is-rejected' };
+  }
+  return { label: 'Pending', cls: 'is-pending' };
 }
 
 export function renderUserOrders() {
@@ -182,34 +236,50 @@ export function renderUserOrders() {
     return;
   }
 
-  container.innerHTML = `
-    <table class="tg-table">
-      <thead>
-        <tr>
-          <th>Package</th>
-          <th>Method</th>
-          <th>TrxID</th>
-          <th>Status</th>
-          <th class="num-col">Date</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${orders
-          .map(
-            (o) => `
-          <tr>
-            <td><strong>${escapeHtml(o.package_name || o.package_id || 'Pack')}</strong></td>
-            <td>${escapeHtml(o.method || '—')}</td>
-            <td class="mono-code">${escapeHtml(o.trx_id || '—')}</td>
-            <td>${escapeHtml(String(o.status || 'pending').toUpperCase())}</td>
-            <td class="num-col">${formatDateTime(o.created_at)}</td>
-          </tr>
-        `
-          )
-          .join('')}
-      </tbody>
-    </table>
-  `;
+  container.innerHTML = '';
+  orders.forEach((o) => {
+    const status = getOrderStatusMeta(o.status);
+    const amountVal = Number(o.price_bdt ?? o.amount ?? o.price ?? 0);
+    const rawName = String(o.package_name || o.package_id || 'Pack')
+      .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+      .trim();
+    const methodRaw = String(o.method || o.payment_method || '—').trim();
+    const isNagad = /nagad/i.test(methodRaw);
+    const methodLabel = /bkash/i.test(methodRaw) ? 'bKash' : isNagad ? 'Nagad' : methodRaw;
+    const trx = String(o.trx_id || '').trim();
+
+    const card = document.createElement('div');
+    card.className = 'order-history-card';
+    card.innerHTML = `
+      <div class="order-card-head">
+        <div class="order-card-title-group">
+          <strong class="order-card-title">${escapeHtml(rawName || 'Pack')}</strong>
+          ${amountVal > 0 ? `<span class="order-card-amount tabular-nums">৳${amountVal}</span>` : ''}
+        </div>
+        <span class="order-status-badge ${status.cls}">${status.label}</span>
+      </div>
+      <div class="order-card-meta">
+        <div class="order-meta-left">
+          <span class="order-method-tag ${isNagad ? 'is-nagad' : 'is-bkash'}">${escapeHtml(methodLabel)}</span>
+          ${
+            trx
+              ? `<button type="button" class="order-trx-btn allow-copy" data-copy-trx="${escapeHtml(trx)}" title="Tap to copy TrxID">TrxID: ${escapeHtml(trx)}</button>`
+              : '<span class="order-meta-muted">No TrxID</span>'
+          }
+        </div>
+        <span class="order-card-date">${escapeHtml(formatDateTime(o.created_at))}</span>
+      </div>
+    `;
+
+    card.querySelector('[data-copy-trx]')?.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      if (!trx) return;
+      const ok = await copyText(trx);
+      showToast(ok ? 'TrxID copied!' : 'Could not copy TrxID.', !ok);
+    });
+
+    container.appendChild(card);
+  });
 }
 
 function escapeHtml(str) {
@@ -222,6 +292,7 @@ function escapeHtml(str) {
 
 export async function loadShopData() {
   const uid = getEffectiveUid();
+  shopErrorMsg = '';
   try {
     const data = await fetchStoreData(uid);
     if (Array.isArray(data.packages)) {
@@ -236,8 +307,8 @@ export async function loadShopData() {
     if (Array.isArray(data.orders)) {
       appState.orders = data.orders;
     }
-  } catch {
-    // retain last fetched store state on transient network failure
+  } catch (err) {
+    shopErrorMsg = err?.message || 'Unable to connect to store server.';
   }
 
   renderShopPackages();

@@ -237,7 +237,11 @@ export async function handleDailySpin() {
 
   try {
     const res = await executeDailySpin(uid);
-    const reward = Number(res?.reward_coins ?? res?.reward ?? res?.coins_won ?? res?.won ?? 20);
+    const rawReward = res?.reward_coins ?? res?.reward ?? res?.coins_won ?? res?.won;
+    const reward = Number(rawReward);
+    if (rawReward === undefined || rawReward === null || Number.isNaN(reward)) {
+      throw new Error(res?.error || 'Invalid spin response from server.');
+    }
     const serverRarity = res?.rarity || null;
     const nextCoins = Number(
       res?.new_balance ??

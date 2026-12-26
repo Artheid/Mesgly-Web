@@ -125,9 +125,7 @@
                   role="button"
                   tabindex="0"
                   title="Tap to fill into message box"
-                >
-                  Tell me something honest you've never said out loud.
-                </p>
+                ></p>
                 <button
                   type="button"
                   id="conf-dice-btn"
@@ -167,32 +165,12 @@
             <div class="tags-stack">
               <div class="tag-group">
                 <span class="field-label">How do you know them?</span>
-                <div id="conf-relation-chips" class="tag-wrap">
-                  <button type="button" class="tag-chip is-selected" data-relation="Friend">
-                    Friend
-                  </button>
-                  <button type="button" class="tag-chip" data-relation="Crush">Crush</button>
-                  <button type="button" class="tag-chip" data-relation="Classmate">
-                    Classmate
-                  </button>
-                  <button type="button" class="tag-chip" data-relation="Colleague">
-                    Colleague
-                  </button>
-                  <button type="button" class="tag-chip" data-relation="Stranger">
-                    Stranger
-                  </button>
-                </div>
+                <div id="conf-relation-chips" class="tag-wrap"></div>
               </div>
 
               <div class="tag-group">
                 <span class="field-label">Sender Gender Clue (Optional)</span>
-                <div id="conf-gender-chips" class="tag-wrap">
-                  <button type="button" class="tag-chip is-selected" data-gender="Hidden">
-                    Keep Hidden
-                  </button>
-                  <button type="button" class="tag-chip" data-gender="Male">Male</button>
-                  <button type="button" class="tag-chip" data-gender="Female">Female</button>
-                </div>
+                <div id="conf-gender-chips" class="tag-wrap"></div>
               </div>
             </div>
 
@@ -468,16 +446,7 @@
               rel="noopener noreferrer"
               >Terms</a
             >
-            <a
-              href="https://support.artheid.workers.dev/pages/app-home?app=mesgly"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Support</a
-            >
-            <button type="button" id="sidebar-studio-btn" class="footer-link-btn">Studio</button>
           </div>
-          <p class="footer-copy-brand">Powered by MesglyBot</p>
-          <p class="drawer-footer-copy">Copyright © 2026 Artheid Studio. All rights reserved.</p>
         </div>
       </aside>
 
@@ -652,6 +621,29 @@
                   </button>
                 </div>
                 <div id="chat-command-list" class="cmd-sheet-list"></div>
+              </div>
+
+              <div class="chat-quick-strip" aria-label="Quick bot actions">
+                <div id="chat-quick-chips" class="chat-quick-scroll">
+                  <button type="button" class="chat-quick-chip" data-chat-cmd="/link">
+                    🔗 My Link
+                  </button>
+                  <button type="button" class="chat-quick-chip" data-chat-cmd="/messages">
+                    📬 Messages
+                  </button>
+                  <button type="button" class="chat-quick-chip" data-chat-cmd="/spin">
+                    🎡 Daily Spin
+                  </button>
+                  <button type="button" class="chat-quick-chip" data-chat-cmd="/coins">
+                    🪙 Coins
+                  </button>
+                  <button type="button" class="chat-quick-chip" data-chat-cmd="/profile">
+                    👤 Profile
+                  </button>
+                  <button type="button" class="chat-quick-chip" data-chat-cmd="/help">
+                    ❓ Help
+                  </button>
+                </div>
               </div>
 
               <form id="chat-form" class="chat-input-bar">
@@ -1096,69 +1088,316 @@
             </div>
           </section>
 
-          <!-- MASTER ADMIN MODULE -->
+          <!-- MASTER ADMIN MODULE (5-TAB HORIZONTAL CONSOLE) -->
           <section id="module-admin" class="module-view" hidden>
-            <div class="admin-top-grid">
-              <div class="console-card">
-                <h2 class="panel-title" style="margin-bottom: 10px">System Controls</h2>
-                <div class="switch-row">
-                  <div class="switch-meta">
-                    <strong>Maintenance Mode</strong>
-                    <span>Temporarily pause public web submissions</span>
-                  </div>
-                  <label class="tg-switch">
-                    <input id="admin-toggle-maintenance" type="checkbox" />
-                    <span class="tg-slider"></span>
-                  </label>
+            <nav class="admin-tabs-bar" role="tablist" aria-label="Admin sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="admin-tab-btn is-active"
+                data-admin-tab="overview"
+              >
+                <span>📊 Overview</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="admin-tab-btn"
+                data-admin-tab="users"
+              >
+                <span>👥 Users</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="admin-tab-btn"
+                data-admin-tab="orders"
+              >
+                <span>💰 Orders</span>
+                <span id="admin-tab-orders-count" class="admin-tab-count tabular-nums" hidden>0</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="admin-tab-btn"
+                data-admin-tab="broadcast"
+              >
+                <span>📢 Broadcast &amp; Ads</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="admin-tab-btn"
+                data-admin-tab="config"
+              >
+                <span>⚙️ Config</span>
+              </button>
+            </nav>
+
+            <!-- TAB 1: OVERVIEW -->
+            <div class="admin-tab-panel form-stack" data-admin-panel="overview">
+              <div class="admin-kpi-grid">
+                <div class="admin-kpi-card">
+                  <span class="admin-kpi-label">Total Users</span>
+                  <strong id="admin-kpi-users" class="admin-kpi-value tabular-nums">0</strong>
+                  <span class="admin-kpi-sub">Web &amp; Bot databases</span>
                 </div>
-                <div class="switch-row">
-                  <div class="switch-meta">
-                    <strong>Global Ads</strong>
-                    <span>Enable rewarded video campaigns</span>
-                  </div>
-                  <label class="tg-switch">
-                    <input id="admin-toggle-ads" type="checkbox" checked />
-                    <span class="tg-slider"></span>
-                  </label>
+                <div class="admin-kpi-card">
+                  <span class="admin-kpi-label">Total Coins</span>
+                  <strong id="admin-kpi-coins" class="admin-kpi-value tabular-nums">0</strong>
+                  <span class="admin-kpi-sub">Combined wallet supply</span>
+                </div>
+                <div class="admin-kpi-card">
+                  <span class="admin-kpi-label">Total Messages</span>
+                  <strong id="admin-kpi-messages" class="admin-kpi-value tabular-nums">0</strong>
+                  <span class="admin-kpi-sub">Confessions delivered</span>
+                </div>
+                <div class="admin-kpi-card">
+                  <span class="admin-kpi-label">Pending Orders</span>
+                  <strong id="admin-kpi-orders" class="admin-kpi-value tabular-nums">0</strong>
+                  <span class="admin-kpi-sub">Waiting verification</span>
                 </div>
               </div>
 
-              <div class="console-card form-stack">
-                <h2 class="panel-title">Store Payment Numbers</h2>
-                <form id="admin-store-numbers-form" class="form-stack">
-                  <div class="admin-form-grid">
-                    <div class="field-group">
-                      <label for="admin-bkash-input" class="field-label">bKash Number</label>
-                      <input
-                        id="admin-bkash-input"
-                        type="text"
-                        class="field-input mono-code"
-                        placeholder="01XXXXXXXXX"
-                      />
-                    </div>
-                    <div class="field-group">
-                      <label for="admin-nagad-input" class="field-label">Nagad Number</label>
-                      <input
-                        id="admin-nagad-input"
-                        type="text"
-                        class="field-input mono-code"
-                        placeholder="01XXXXXXXXX"
-                      />
-                    </div>
+              <div class="console-card admin-overview-action-card">
+                <div class="panel-header" style="margin-bottom: 0">
+                  <div>
+                    <h2 class="panel-title">Database Hygiene</h2>
+                    <p class="panel-subtitle">
+                      Purge unnamed guest or fake bot accounts from both databases.
+                    </p>
                   </div>
-                  <button type="submit" id="admin-save-numbers-btn" class="btn-primary">
-                    Save Payment Numbers
+                  <button
+                    type="button"
+                    id="admin-cleanup-unnamed-btn"
+                    class="btn-danger btn-inline"
+                  >
+                    <span>🧹 Clean Fake Users</span>
                   </button>
-                </form>
+                </div>
               </div>
             </div>
 
-            <div class="console-card form-stack">
-              <h2 class="panel-title">Pending Orders Queue</h2>
-              <div id="admin-orders-list" class="admin-orders-list"></div>
+            <!-- TAB 2: USERS -->
+            <div class="admin-tab-panel form-stack" data-admin-panel="users" hidden>
+              <div class="console-card form-stack">
+                <div class="panel-header" style="margin-bottom: 0">
+                  <div>
+                    <h2 class="panel-title">User Directory</h2>
+                    <p class="panel-subtitle">
+                      Tap any user card to open Delete, Ban, Unban, or Coins controls.
+                    </p>
+                  </div>
+                  <span id="admin-users-count-label" class="admin-meta-count tabular-nums">0 users</span>
+                </div>
+
+                <div class="admin-toolbar-actions">
+                  <div class="admin-search-wrap">
+                    <input
+                      id="admin-user-search"
+                      type="text"
+                      class="field-input"
+                      placeholder="Search UID, name, or @username..."
+                    />
+                  </div>
+                  <label class="admin-filter-toggle">
+                    <input id="admin-filter-unnamed" type="checkbox" />
+                    <span>Unnamed / Fake only</span>
+                  </label>
+                </div>
+
+                <div id="admin-users-grid" class="admin-users-grid"></div>
+              </div>
             </div>
 
-            <div class="admin-top-grid">
+            <!-- TAB 3: ORDERS -->
+            <div class="admin-tab-panel form-stack" data-admin-panel="orders" hidden>
+              <div class="console-card form-stack">
+                <div class="panel-header" style="margin-bottom: 0">
+                  <div>
+                    <h2 class="panel-title">Pending bKash &amp; Nagad Orders</h2>
+                    <p class="panel-subtitle">
+                      Approve or reject submitted TrxID recharges in one click.
+                    </p>
+                  </div>
+                </div>
+                <div id="admin-orders-list" class="admin-orders-list"></div>
+              </div>
+            </div>
+
+            <!-- TAB 4: BROADCAST & ADS -->
+            <div class="admin-tab-panel form-stack" data-admin-panel="broadcast" hidden>
+              <div class="admin-top-grid">
+                <div class="console-card form-stack">
+                  <div>
+                    <h2 class="panel-title">Mass Announcement</h2>
+                    <p class="panel-subtitle">
+                      Broadcast an announcement across Web and Bot users.
+                    </p>
+                  </div>
+                  <form id="admin-broadcast-form" class="form-stack">
+                    <div class="field-group">
+                      <label for="admin-broadcast-audience" class="field-label">Target Audience</label>
+                      <select id="admin-broadcast-audience" class="field-input">
+                        <option value="all">All Users (Web + Telegram Bot)</option>
+                        <option value="telegram">Telegram Bot Users Only</option>
+                        <option value="web">Web Users Only</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="admin-broadcast-message" class="field-label">Message</label>
+                      <textarea
+                        id="admin-broadcast-message"
+                        class="field-input"
+                        rows="4"
+                        maxlength="2000"
+                        placeholder="Write your announcement message..."
+                        required
+                      ></textarea>
+                    </div>
+                    <p id="admin-broadcast-error" class="alert-error" hidden></p>
+                    <button type="submit" id="admin-broadcast-btn" class="btn-primary">
+                      Send Announcement
+                    </button>
+                  </form>
+                </div>
+
+                <div class="console-card form-stack">
+                  <div>
+                    <h2 class="panel-title">Sponsor Banner &amp; AdsGram</h2>
+                    <p class="panel-subtitle">
+                      Configure rewarded ad blocks, cooldown, and global ads state.
+                    </p>
+                  </div>
+                  <form id="admin-adsgram-form" class="form-stack">
+                    <div class="switch-row" style="padding-top: 0">
+                      <div class="switch-meta">
+                        <strong>Global Ads Enabled</strong>
+                        <span>Master switch for ad campaigns</span>
+                      </div>
+                      <label class="tg-switch">
+                        <input id="admin-toggle-ads" type="checkbox" checked />
+                        <span class="tg-slider"></span>
+                      </label>
+                    </div>
+                    <div class="switch-row" style="padding-top: 0">
+                      <div class="switch-meta">
+                        <strong>AdsGram Active</strong>
+                        <span>Enable rewarded &amp; post-action ad blocks</span>
+                      </div>
+                      <label class="tg-switch">
+                        <input id="admin-adsgram-active" type="checkbox" checked />
+                        <span class="tg-slider"></span>
+                      </label>
+                    </div>
+                    <div class="admin-form-grid">
+                      <div class="field-group">
+                        <label for="admin-adsgram-reward-block" class="field-label">Reward Block ID</label>
+                        <input
+                          id="admin-adsgram-reward-block"
+                          type="text"
+                          class="field-input mono-code"
+                          placeholder="66582"
+                        />
+                      </div>
+                      <div class="field-group">
+                        <label for="admin-adsgram-post-block" class="field-label">Post Ad Block ID</label>
+                        <input
+                          id="admin-adsgram-post-block"
+                          type="text"
+                          class="field-input mono-code"
+                          placeholder="Optional block ID"
+                        />
+                      </div>
+                      <div class="field-group">
+                        <label for="admin-adsgram-reward-coins" class="field-label">Reward Coins</label>
+                        <input
+                          id="admin-adsgram-reward-coins"
+                          type="number"
+                          class="field-input"
+                          placeholder="15"
+                        />
+                      </div>
+                      <div class="field-group">
+                        <label for="admin-adsgram-cooldown" class="field-label">Cooldown (Minutes)</label>
+                        <input
+                          id="admin-adsgram-cooldown"
+                          type="number"
+                          class="field-input"
+                          placeholder="15"
+                        />
+                      </div>
+                    </div>
+                    <div class="field-group">
+                      <label for="admin-adsgram-language" class="field-label">Language</label>
+                      <input
+                        id="admin-adsgram-language"
+                        type="text"
+                        class="field-input"
+                        placeholder="en"
+                        value="en"
+                      />
+                    </div>
+                    <button type="submit" id="admin-save-adsgram-btn" class="btn-primary">
+                      Save Ads Settings
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 5: CONFIG -->
+            <div class="admin-tab-panel form-stack" data-admin-panel="config" hidden>
+              <div class="admin-top-grid">
+                <div class="console-card form-stack">
+                  <h2 class="panel-title">System Controls</h2>
+                  <div class="switch-row" style="padding-top: 0">
+                    <div class="switch-meta">
+                      <strong>Maintenance Mode</strong>
+                      <span>Pause public web confession submissions</span>
+                    </div>
+                    <label class="tg-switch">
+                      <input id="admin-toggle-maintenance" type="checkbox" />
+                      <span class="tg-slider"></span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="console-card form-stack">
+                  <h2 class="panel-title">Store Payment Numbers</h2>
+                  <form id="admin-store-numbers-form" class="form-stack">
+                    <div class="admin-form-grid">
+                      <div class="field-group">
+                        <label for="admin-bkash-input" class="field-label">bKash Number</label>
+                        <input
+                          id="admin-bkash-input"
+                          type="text"
+                          class="field-input mono-code"
+                          placeholder="01XXXXXXXXX"
+                        />
+                      </div>
+                      <div class="field-group">
+                        <label for="admin-nagad-input" class="field-label">Nagad Number</label>
+                        <input
+                          id="admin-nagad-input"
+                          type="text"
+                          class="field-input mono-code"
+                          placeholder="01XXXXXXXXX"
+                        />
+                      </div>
+                    </div>
+                    <button type="submit" id="admin-save-numbers-btn" class="btn-primary">
+                      Save Payment Numbers
+                    </button>
+                  </form>
+                </div>
+              </div>
+
               <div class="console-card form-stack">
                 <h2 class="panel-title">Publish Store Package</h2>
                 <form id="admin-package-form" class="form-stack">
@@ -1208,93 +1447,6 @@
                   </button>
                 </form>
               </div>
-
-              <div class="console-card form-stack">
-                <h2 class="panel-title">AdsGram TMA Config</h2>
-                <form id="admin-adsgram-form" class="form-stack">
-                  <div class="switch-row" style="padding-top: 0">
-                    <div class="switch-meta">
-                      <strong>AdsGram Active</strong>
-                      <span>Show Watch Ad card to TMA users</span>
-                    </div>
-                    <label class="tg-switch">
-                      <input id="admin-adsgram-active" type="checkbox" checked />
-                      <span class="tg-slider"></span>
-                    </label>
-                  </div>
-                  <div class="admin-form-grid">
-                    <input
-                      id="admin-adsgram-reward-block"
-                      type="text"
-                      class="field-input mono-code"
-                      placeholder="Reward Block ID (66582)"
-                    />
-                    <input
-                      id="admin-adsgram-post-block"
-                      type="text"
-                      class="field-input mono-code"
-                      placeholder="Post Block ID (optional)"
-                    />
-                    <input
-                      id="admin-adsgram-reward-coins"
-                      type="number"
-                      class="field-input"
-                      placeholder="Reward Coins (15)"
-                    />
-                    <input
-                      id="admin-adsgram-cooldown"
-                      type="number"
-                      class="field-input"
-                      placeholder="Cooldown Minutes (15)"
-                    />
-                  </div>
-                  <input
-                    id="admin-adsgram-language"
-                    type="text"
-                    class="field-input"
-                    placeholder="Language (e.g. en)"
-                    value="en"
-                  />
-                  <button type="submit" id="admin-save-adsgram-btn" class="btn-primary">
-                    Save AdsGram Settings
-                  </button>
-                </form>
-              </div>
-            </div>
-
-            <div class="console-card form-stack">
-              <div class="panel-header" style="margin-bottom: 0">
-                <div>
-                  <h2 class="panel-title">User Management</h2>
-                  <p class="panel-subtitle">
-                    Tap any user card to reveal 1-click management actions.
-                  </p>
-                </div>
-                <button type="button" id="admin-cleanup-unnamed-btn" class="btn-danger btn-sm">
-                  <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="3 6 5 6 21 6" />
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                  </svg>
-                  <span class="btn-label">Clean Fake Users</span>
-                </button>
-              </div>
-
-              <div class="admin-toolbar-actions">
-                <div class="admin-search-wrap">
-                  <input
-                    id="admin-user-search"
-                    type="text"
-                    class="field-input"
-                    placeholder="Search UID, name, or @username..."
-                  />
-                </div>
-                <label class="admin-filter-toggle">
-                  <input id="admin-filter-unnamed" type="checkbox" />
-                  <span>Unnamed / Fake only</span>
-                </label>
-              </div>
-
-              <div id="admin-users-grid" class="admin-users-grid"></div>
             </div>
           </section>
         </main>
@@ -1409,9 +1561,12 @@
     </div>
 
     <div id="modal-order-history" class="modal-backdrop" hidden>
-      <div class="tg-modal tg-modal-wide">
+      <div class="tg-modal tg-modal-wide tg-modal-orders">
         <div class="modal-header-row">
-          <h3 class="modal-title">Order History</h3>
+          <div>
+            <h3 class="modal-title">Order History</h3>
+            <p class="modal-desc">Recent coin &amp; VIP recharge requests</p>
+          </div>
           <button type="button" class="icon-btn" data-close-modal="modal-order-history" aria-label="Close">
             <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -1419,14 +1574,17 @@
             </svg>
           </button>
         </div>
-        <div id="user-orders-list" class="tg-table-wrap"></div>
+        <div id="user-orders-list" class="order-history-list"></div>
       </div>
     </div>
 
     <div id="modal-clues" class="modal-backdrop" hidden>
-      <div class="tg-modal">
+      <div class="tg-modal tg-modal-clues">
         <div class="modal-header-row">
-          <h3 class="modal-title">Sender Clues</h3>
+          <div class="clue-modal-title-wrap">
+            <h3 class="modal-title">Sender Clues</h3>
+            <span id="clue-wallet-pill" class="clue-wallet-pill tabular-nums">0 Coins</span>
+          </div>
           <button type="button" class="icon-btn" data-close-modal="modal-clues" aria-label="Close">
             <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -1434,50 +1592,14 @@
             </svg>
           </button>
         </div>
-        <div id="clue-msg-preview" class="clue-box"></div>
-        <div id="clue-revealed-box" class="clue-revealed-box" hidden>
-          <span class="clue-revealed-title">Unlocked Hints</span>
-          <div id="clue-revealed-list" class="clue-revealed-list"></div>
+        <div class="clue-modal-scroll">
+          <div id="clue-msg-preview" class="clue-quote-card"></div>
+          <div class="clue-section-head">
+            <span class="clue-section-label">Unlock Individual Clues</span>
+          </div>
+          <div id="clue-options-list" class="clue-options-grid"></div>
+          <p id="clue-modal-error" class="alert-error" hidden></p>
         </div>
-        <div id="clue-options-list" class="clue-options-stack">
-          <button
-            type="button"
-            class="clue-option-btn"
-            data-hint-level="gender_device"
-            data-hint-cost="10"
-          >
-            <div class="clue-option-meta">
-              <strong>Gender / Device</strong>
-              <span>Reveal sender gender tag &amp; device type</span>
-            </div>
-            <span class="clue-option-cost tabular-nums">10 Coins</span>
-          </button>
-          <button
-            type="button"
-            class="clue-option-btn"
-            data-hint-level="relation_city"
-            data-hint-cost="20"
-          >
-            <div class="clue-option-meta">
-              <strong>Relation / City</strong>
-              <span>Reveal relationship clue &amp; approximate city</span>
-            </div>
-            <span class="clue-option-cost tabular-nums">20 Coins</span>
-          </button>
-          <button
-            type="button"
-            class="clue-option-btn"
-            data-hint-level="full_metadata"
-            data-hint-cost="35"
-          >
-            <div class="clue-option-meta">
-              <strong>Full Metadata</strong>
-              <span>Unlock all available sender clues &amp; metadata</span>
-            </div>
-            <span class="clue-option-cost tabular-nums">35 Coins</span>
-          </button>
-        </div>
-        <p id="clue-modal-error" class="alert-error" hidden></p>
       </div>
     </div>
 
@@ -1501,7 +1623,7 @@
             class="field-input"
             rows="3"
             maxlength="1500"
-            placeholder="Write your reply or tap a quick starter above..."
+            placeholder="Write your anonymous reply..."
             required
           ></textarea>
           <p id="reply-modal-error" class="alert-error" hidden></p>
@@ -1536,6 +1658,7 @@
           <input
             id="admin-coin-amount"
             type="number"
+            inputmode="numeric"
             min="1"
             step="1"
             class="field-input"

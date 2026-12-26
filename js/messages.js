@@ -2,7 +2,6 @@ import {
   appState,
   PREF_COMPACT_KEY,
   PREF_TOAST_KEY,
-  REPLY_STARTER_CHIPS,
   getEffectiveUid,
   formatDateTime,
   showToast,
@@ -14,6 +13,69 @@ import { saveSession } from './state.js';
 
 let activeReplyMessageId = null;
 let activeClueMessageId = null;
+let isUnlockingClue = false;
+let messagesErrorMsg = '';
+
+const CLUE_SVG_MAP = {
+  username: `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>`,
+  gender: `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+  relation: `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  location: `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+  device: `<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
+};
+
+const CLUE_CATALOG = [
+  {
+    id: 'username',
+    apiKeys: ['username', 'sender_username', 'name', 'sender_name', 'full_name', 'sender_full_name'],
+    aliases: ['username', 'sender_username', 'name', 'sender_name', 'full_name', 'sender_full_name'],
+    label: 'Username',
+    desc: 'Reveal sender profile name or @username',
+    cost: 30,
+    featured: true,
+    extract: (src) => {
+      const uname = String(src.sender_username || src.username || '').replace(/^@/, '').trim();
+      const nameVal = String(
+        src.sender_full_name || src.full_name || src.sender_name || src.name || ''
+      ).trim();
+      if (nameVal && uname) return `${nameVal} (@${uname})`;
+      if (nameVal) return nameVal;
+      return uname ? `@${uname}` : '';
+    },
+  },
+  {
+    id: 'gender',
+    apiKeys: ['gender'],
+    aliases: ['gender', 'tag_gender'],
+    label: 'Gender',
+    cost: 10,
+    extract: (src) => src.gender || src.tag_gender,
+  },
+  {
+    id: 'relation',
+    apiKeys: ['relation'],
+    aliases: ['relation', 'tag_relation'],
+    label: 'Relation',
+    cost: 10,
+    extract: (src) => src.relation || src.tag_relation,
+  },
+  {
+    id: 'location',
+    apiKeys: ['location', 'city'],
+    aliases: ['location', 'city', 'ip_city', 'country'],
+    label: 'Location',
+    cost: 20,
+    extract: (src) => src.location || src.city || src.ip_city || src.country,
+  },
+  {
+    id: 'device',
+    apiKeys: ['device'],
+    aliases: ['device', 'os', 'platform'],
+    label: 'Device',
+    cost: 15,
+    extract: (src) => src.device || src.os || src.platform,
+  },
+];
 
 function getMessageId(msg) {
   return String(msg?.msg_id || msg?.id || msg?.message_id || msg?._id || '').trim();
@@ -81,10 +143,12 @@ function collectUnlockedClueLines(msg) {
     pushUnique('Country', src.country);
     pushUnique('Nickname', src.sender_nickname || src.nickname);
     pushUnique('First Letter', src.first_letter);
-    pushUnique('Length', src.char_count ? `${src.char_count} chars` : '');
-    pushUnique('Sender Name', src.sender_full_name);
-    pushUnique('Username', src.sender_username ? `@${String(src.sender_username).replace(/^@/, '')}` : '');
-    pushUnique('Time', src.sent_at_local || src.timezone);
+    const lenVal = src.char_count || src.length;
+    pushUnique('Length', lenVal ? `${lenVal} chars` : '');
+    pushUnique('Sender Name', src.sender_full_name || src.sender_name || src.full_name || src.name);
+    const unameVal = src.sender_username || src.username;
+    pushUnique('Username', unameVal ? `@${String(unameVal).replace(/^@/, '')}` : '');
+    pushUnique('Time', src.sent_at_local || src.timezone || src.time);
   });
 
   return lines;
@@ -103,53 +167,37 @@ function isMessageUnlocked(msg) {
 
 function renderReplyStarterChips() {
   const wrap = document.getElementById('reply-starter-chips');
-  const input = document.getElementById('reply-text-input');
-  if (!wrap || !input) return;
-
+  if (!wrap) return;
   wrap.innerHTML = '';
-  REPLY_STARTER_CHIPS.forEach((chipText) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'prompt-tap-chip';
-    btn.textContent = chipText;
-    btn.addEventListener('click', () => {
-      input.value = chipText;
-      input.focus();
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    wrap.appendChild(btn);
-  });
+  wrap.hidden = true;
 }
 
-function isClueOptionUnlocked(level, unlockedSet) {
-  if (unlockedSet.has('full') || unlockedSet.has(level)) return true;
-  if (level === 'gender_device') {
-    return unlockedSet.has('gender') && unlockedSet.has('device');
+function getClueOptionValue(clueCfg, msg) {
+  if (!clueCfg || !msg || typeof msg !== 'object') return '';
+  const nested = [msg, msg.hints, msg.clues, msg.clue, msg.metadata].filter(
+    (v) => v && typeof v === 'object'
+  );
+  for (const src of nested) {
+    const val = clueCfg.extract(src);
+    if (val !== null && val !== undefined && String(val).trim() !== '') {
+      return String(val).trim();
+    }
   }
-  if (level === 'relation_city') {
-    return unlockedSet.has('relation') && unlockedSet.has('city');
-  }
-  return false;
+  return '';
 }
 
-function resolveApiHintType(level, unlockedSet) {
-  if (level === 'gender_device') {
-    return unlockedSet.has('gender') ? 'device' : 'gender';
-  }
-  if (level === 'relation_city') {
-    return unlockedSet.has('relation') ? 'city' : 'relation';
-  }
-  if (level === 'full_metadata') {
-    return 'full';
-  }
-  return level || 'gender';
+function isClueOptionUnlocked(clueCfg, msg, unlockedSet) {
+  if (!clueCfg) return false;
+  if (unlockedSet.has('full')) return true;
+  if (clueCfg.aliases.some((alias) => unlockedSet.has(alias))) return true;
+  return Boolean(getClueOptionValue(clueCfg, msg));
 }
 
 function renderClueModalState(preserveError = false) {
   const msg = (appState.messages || []).find((m) => getMessageId(m) === activeClueMessageId);
   const preview = document.getElementById('clue-msg-preview');
-  const revealedBox = document.getElementById('clue-revealed-box');
-  const revealedList = document.getElementById('clue-revealed-list');
+  const walletPill = document.getElementById('clue-wallet-pill');
+  const optionsList = document.getElementById('clue-options-list');
   const errEl = document.getElementById('clue-modal-error');
 
   if (errEl && !preserveError) {
@@ -157,37 +205,66 @@ function renderClueModalState(preserveError = false) {
     errEl.textContent = '';
   }
 
+  if (walletPill) {
+    walletPill.textContent = `${Number(appState.session?.coins ?? 0).toLocaleString()} Coins`;
+  }
+
   if (preview) {
     preview.textContent = msg ? getMessageText(msg) || 'Secret message' : '';
   }
 
-  const lines = collectUnlockedClueLines(msg);
-  if (revealedBox && revealedList) {
-    if (lines.length > 0) {
-      revealedList.innerHTML = '';
-      lines.forEach((line) => {
-        const row = document.createElement('div');
-        row.textContent = line;
-        revealedList.appendChild(row);
-      });
-      revealedBox.hidden = false;
-    } else {
-      revealedList.innerHTML = '';
-      revealedBox.hidden = true;
-    }
-  }
+  if (optionsList) {
+    const unlockedSet = getUnlockedHintSet(msg);
+    optionsList.innerHTML = '';
+    CLUE_CATALOG.forEach((clue) => {
+      const revealedVal = getClueOptionValue(clue, msg);
+      const unlocked = isClueOptionUnlocked(clue, msg, unlockedSet);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `clue-option-btn${clue.featured ? ' is-featured' : ''}${
+        unlocked ? ' is-unlocked' : ''
+      }`;
+      btn.disabled = unlocked || isUnlockingClue;
 
-  const unlockedSet = getUnlockedHintSet(msg);
-  document.querySelectorAll('#clue-options-list .clue-option-btn').forEach((btn) => {
-    const level = String(btn.getAttribute('data-hint-level') || '').toLowerCase();
-    const cost = btn.getAttribute('data-hint-cost') || '10';
-    const costEl = btn.querySelector('.clue-option-cost');
-    const isAlready = isClueOptionUnlocked(level, unlockedSet);
-    btn.disabled = isAlready;
-    if (costEl) {
-      costEl.textContent = isAlready ? 'Unlocked ✓' : `${cost} Coins`;
-    }
-  });
+      const top = document.createElement('div');
+      top.className = 'clue-option-top';
+
+      const iconEl = document.createElement('span');
+      iconEl.className = 'clue-option-icon';
+      iconEl.innerHTML = CLUE_SVG_MAP[clue.id] || CLUE_SVG_MAP.gender;
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'clue-option-meta';
+      const titleEl = document.createElement('strong');
+      titleEl.textContent = clue.label;
+      metaEl.appendChild(titleEl);
+
+      if (clue.featured) {
+        const descEl = document.createElement('span');
+        descEl.textContent = unlocked && revealedVal ? revealedVal : clue.desc;
+        metaEl.appendChild(descEl);
+      }
+
+      top.append(iconEl, metaEl);
+
+      const displayCost = Number(
+        msg?.hint_costs?.[clue.id] ?? msg?.hint_costs?.[clue.apiKeys[0]] ?? clue.cost
+      );
+      const costEl = document.createElement('span');
+      costEl.className = 'clue-option-cost tabular-nums';
+      costEl.textContent = unlocked
+        ? clue.featured || !revealedVal
+          ? '✓ Unlocked'
+          : `✓ ${revealedVal}`
+        : `${displayCost} Coins`;
+
+      btn.append(top, costEl);
+      if (!unlocked) {
+        btn.addEventListener('click', () => void handleUnlockHintOption(clue, btn));
+      }
+      optionsList.appendChild(btn);
+    });
+  }
 }
 
 export function openClueModal(msg) {
@@ -196,33 +273,65 @@ export function openClueModal(msg) {
   openModal('modal-clues');
 }
 
-async function handleUnlockHintOption(btn) {
+async function requestClueWithAliasFallback(uid, msgId, apiKeys) {
+  let lastErr = null;
+  for (let i = 0; i < apiKeys.length; i++) {
+    const key = apiKeys[i];
+    try {
+      const res = await unlockMessageClue(uid, msgId, key);
+      return { res, usedKey: key };
+    } catch (err) {
+      lastErr = err;
+      const errMsg = String(err?.message || '').toLowerCase();
+      const isAuthOrBalanceErr =
+        err?.status === 401 ||
+        err?.status === 402 ||
+        err?.status === 403 ||
+        errMsg.includes('coin') ||
+        errMsg.includes('balance') ||
+        errMsg.includes('insufficient') ||
+        errMsg.includes('token');
+      const isUnknownType =
+        !isAuthOrBalanceErr &&
+        (err?.status === 400 || err?.status === 404 || err?.status === 422 || !err?.status) &&
+        (errMsg.includes('invalid') ||
+          errMsg.includes('unknown') ||
+          errMsg.includes('unsupported') ||
+          errMsg.includes('hint_type') ||
+          errMsg.includes('hint'));
+      if (i < apiKeys.length - 1 && isUnknownType) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
+async function handleUnlockHintOption(clueCfg, btnEl) {
   const uid = getEffectiveUid();
-  if (!uid || !activeClueMessageId) return;
+  if (!uid || !activeClueMessageId || isUnlockingClue) return;
 
-  const currentMsg = (appState.messages || []).find(
-    (m) => getMessageId(m) === activeClueMessageId
-  );
-  const unlockedSet = getUnlockedHintSet(currentMsg);
-  const level = String(btn.getAttribute('data-hint-level') || 'gender_device').toLowerCase();
-  const apiHintType = resolveApiHintType(level, unlockedSet);
-  const cost = Number(btn.getAttribute('data-hint-cost') || 0);
   const errEl = document.getElementById('clue-modal-error');
-  const optionBtns = Array.from(document.querySelectorAll('#clue-options-list .clue-option-btn'));
-
   if (errEl) {
     errEl.hidden = true;
     errEl.textContent = '';
   }
 
-  optionBtns.forEach((el) => {
+  isUnlockingClue = true;
+  if (btnEl) btnEl.classList.add('is-loading');
+  document.querySelectorAll('#clue-options-list .clue-option-btn').forEach((el) => {
     el.disabled = true;
   });
 
   try {
-    const res = await unlockMessageClue(uid, activeClueMessageId, apiHintType);
+    const { res, usedKey } = await requestClueWithAliasFallback(
+      uid,
+      activeClueMessageId,
+      clueCfg.apiKeys
+    );
     const revealedVal = res?.revealed_value ?? res?.value ?? null;
-    const hintKey = String(res?.hint_type || apiHintType).trim().toLowerCase();
+    const hintKey = String(res?.hint_type || usedKey).trim().toLowerCase();
     const mergedHintData = {
       ...(res?.message && typeof res.message === 'object' ? res.message : {}),
       ...(res?.clue && typeof res.clue === 'object' ? res.clue : {}),
@@ -230,6 +339,13 @@ async function handleUnlockHintOption(btn) {
       ...(res?.clues && typeof res.clues === 'object' ? res.clues : {}),
       ...(res?.data && typeof res.data === 'object' ? res.data : {}),
     };
+    ['name', 'sender_name', 'full_name', 'sender_full_name', 'username', 'sender_username'].forEach(
+      (k) => {
+        if (typeof res?.[k] === 'string' && res[k].trim()) {
+          mergedHintData[k] = res[k].trim();
+        }
+      }
+    );
     if (typeof res?.hint === 'string') mergedHintData.hint = res.hint;
     if (typeof res?.clue === 'string') mergedHintData.clue_text = res.clue;
     if (typeof res?.text === 'string' && !mergedHintData.hint) mergedHintData.hint = res.text;
@@ -253,11 +369,12 @@ async function handleUnlockHintOption(btn) {
       const nextUnlockedMap = {
         ...(m.unlocked && typeof m.unlocked === 'object' && !Array.isArray(m.unlocked) ? m.unlocked : {}),
         [hintKey]: true,
+        [clueCfg.id]: true,
       };
       const prevHintList = Array.isArray(m.unlocked_hints) ? m.unlocked_hints : [];
       const nextHintList = Array.isArray(mergedHintData.unlocked_hints)
         ? mergedHintData.unlocked_hints
-        : Array.from(new Set([...prevHintList, hintKey]));
+        : Array.from(new Set([...prevHintList, hintKey, clueCfg.id]));
 
       return {
         ...m,
@@ -273,7 +390,7 @@ async function handleUnlockHintOption(btn) {
       res?.new_balance ??
       res?.coins ??
       res?.balance ??
-      (cost > 0 ? Math.max(0, Number(appState.session?.coins ?? 0) - cost) : undefined);
+      (clueCfg.cost > 0 ? Math.max(0, Number(appState.session?.coins ?? 0) - clueCfg.cost) : undefined);
 
     if (nextCoins !== undefined && !Number.isNaN(Number(nextCoins))) {
       saveSession({ coins: Number(nextCoins) });
@@ -281,7 +398,7 @@ async function handleUnlockHintOption(btn) {
 
     renderClueModalState();
     renderMessages();
-    showToast('Clue unlocked!');
+    showToast(`${clueCfg.label} unlocked!`);
   } catch (err) {
     if (errEl) {
       errEl.textContent = err?.message || 'Not enough coins or clue unavailable.';
@@ -289,6 +406,8 @@ async function handleUnlockHintOption(btn) {
     }
     showToast(err?.message || 'Could not unlock clue.', true);
   } finally {
+    isUnlockingClue = false;
+    if (btnEl) btnEl.classList.remove('is-loading');
     renderClueModalState(true);
   }
 }
@@ -312,6 +431,22 @@ export function renderMessages() {
     if (filter === 'locked') return !isMessageUnlocked(m);
     return true;
   });
+
+  if (messagesErrorMsg && allMessages.length === 0) {
+    listEl.innerHTML = `
+      <div class="console-card empty-state">
+        <p class="state-title">Could not load Secret Inbox</p>
+        <p class="state-desc"></p>
+        <button type="button" id="inbox-retry-btn" class="btn-tonal btn-sm">Retry</button>
+      </div>
+    `;
+    const descEl = listEl.querySelector('.state-desc');
+    if (descEl) descEl.textContent = messagesErrorMsg;
+    listEl.querySelector('#inbox-retry-btn')?.addEventListener('click', () => {
+      void syncMessagesFromBrain();
+    });
+    return;
+  }
 
   if (filtered.length === 0) {
     const emptyMsg =
@@ -478,12 +613,15 @@ async function handleReplySubmit(event) {
 export async function syncMessagesFromBrain() {
   const uid = getEffectiveUid();
   if (!uid || appState.needsOnboarding) return [];
+  messagesErrorMsg = '';
   try {
     const list = await fetchLiveMessages(uid);
     appState.messages = Array.isArray(list) ? list : [];
     renderMessages();
     return appState.messages;
-  } catch {
+  } catch (err) {
+    messagesErrorMsg = err?.message || 'Unable to sync inbox from server.';
+    renderMessages();
     return appState.messages;
   }
 }
@@ -498,10 +636,6 @@ export function initMessages() {
       });
       renderMessages();
     });
-  });
-
-  document.querySelectorAll('#clue-options-list .clue-option-btn').forEach((btn) => {
-    btn.addEventListener('click', () => void handleUnlockHintOption(btn));
   });
 
   document
