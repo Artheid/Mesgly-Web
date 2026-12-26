@@ -531,6 +531,7 @@ export async function performAdminUserAction(action, targetUid, extra = {}) {
   const payload = {
     admin_id: getEffectiveUid(),
     action: cleanAction,
+    uid: targetUid,
     target_uid: targetUid,
     user_id: targetUid,
     ...extra,
@@ -545,25 +546,24 @@ export async function adjustAdminUserCoins(targetUid, amount, mode = 'add') {
   const numericAmount = Math.abs(Number(amount) || 0);
   const delta = mode === 'deduct' ? -numericAmount : numericAmount;
   try {
-    return await performAdminUserAction(
-      mode === 'deduct' ? 'deduct_coins' : 'add_coins',
-      targetUid,
-      {
-        amount: delta,
-        coins_delta: delta,
-        abs_amount: numericAmount,
-        mode,
-      }
-    );
+    return await performAdminUserAction('coins', targetUid, {
+      amount: delta,
+      coins: delta,
+      coins_delta: delta,
+      abs_amount: numericAmount,
+      mode,
+    });
   } catch (err) {
-    if (err.status === 404) {
+    if (err.status === 404 || err.status === 400) {
       return apiRequest('/api/admin/coins', {
         method: 'POST',
         body: {
           admin_id: getEffectiveUid(),
+          uid: targetUid,
           target_uid: targetUid,
           user_id: targetUid,
           amount: delta,
+          coins: delta,
           mode,
         },
       });
